@@ -11,7 +11,8 @@ const COR_DIM := Color("c4ae84")
 const COR_OURO := Color("d4a640")
 const COR_SANGUE := Color("c0262c")
 const COR_CONTORNO := Color("0b0605")
-const CONTORNO := 3      # espessura do contorno das letras (px da tela base)
+const CONTORNO := 2      # espessura do contorno das letras (px da tela base)
+const LETRA := 0.75      # escala de todas as letras (o Hugo achou 16 grande demais no celular)
 const PREMIO := 40
 
 var F_TIT: FontFile
@@ -483,9 +484,11 @@ func tex_carta(c) -> Texture2D:
 
 func _fonte(path: String) -> FontFile:
 	var f: FontFile = load(path)
-	f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+	# a letra é desenhada na resolução do aparelho (canvas_items) em tamanhos fora da grade da fonte:
+	# sem suavização os traços ficam desiguais ("VENEND"); com ela fica lisa e nítida
+	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	f.hinting = TextServer.HINTING_NONE
-	f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
 	f.force_autohinter = false
 	return f
 
@@ -513,7 +516,7 @@ func _sb(path: String, m: int) -> StyleBoxTexture:
 func _tema() -> void:
 	tema = Theme.new()
 	tema.default_font = F_TXT
-	tema.default_font_size = 16
+	tema.default_font_size = fs(16)
 	for k in ["normal", "hover", "pressed", "disabled", "focus"]:
 		tema.set_stylebox(k, "Button", _sb("ui/botao_%s.png" % {"normal": "normal", "hover": "normal", "pressed": "press", "disabled": "normal", "focus": "normal"}[k], 4))
 	tema.set_color("font_color", "Button", COR_OSSO)
@@ -523,7 +526,7 @@ func _tema() -> void:
 	tema.set_color("font_focus_color", "Button", COR_OSSO)
 	# botões em Jersey 16 (letra 50% mais alta que a Silkscreen 8): lê melhor no celular
 	tema.set_font("font", "Button", F_TXT)
-	tema.set_font_size("font_size", "Button", 16)
+	tema.set_font_size("font_size", "Button", fs(16))
 	tema.set_color("font_color", "Label", COR_OSSO)
 	# contorno escuro em toda letra: no celular o texto fica legível sobre madeira, feltro e cartas
 	tema.set_color("font_shadow_color", "Label", Color(0, 0, 0, .55))
@@ -575,11 +578,18 @@ func botao(txt: String, estilo := "normal", cb: Callable = Callable()) -> Button
 	return b
 
 
+## tamanho de letra final: tudo passa por aqui (LETRA), título gótico nunca abaixo de 12
+func fs(n: int, fonte: FontFile = null) -> int:
+	var t := int(round(n * LETRA))
+	return maxi(12 if fonte == F_TIT else 8, t)
+
+
 func label(txt: String, fonte: FontFile = null, tam := 16, cor := COR_OSSO) -> Label:
-	# a Silkscreen 8 some na tela do celular (letra de 5 px): os rótulos usam a Jersey 16 (9 px, mesma largura)
+	# a Silkscreen 8 vira Jersey (desenha melhor na resolução do aparelho), um pouco menor que o texto
 	if fonte == F_ROT and tam <= 8:
 		fonte = F_TXT
-		tam = 16
+		tam = 13
+	tam = fs(tam, fonte)
 	var l := Label.new()
 	l.text = txt
 	if fonte: l.add_theme_font_override("font", fonte)
@@ -2310,6 +2320,13 @@ func _respondente(t: String) -> int:
 	return -1
 
 
+## time com alguém de verdade: o bot desse time só joga carta (quem pede e responde é a pessoa)
+func _time_tem_gente(t: String) -> bool:
+	for k in lug:
+		if Partida.tm(k) == t and eh_gente(k): return true
+	return false
+
+
 ## o rival "da casa" do lado de lá (pras frases de mão, tique, clima)
 func rival_frente() -> int:
 	for r in [1, 3, 2]:
@@ -2416,7 +2433,7 @@ func _on_mudou() -> void:
 			if quem_age >= 0:
 				get_tree().create_timer(randf_range(.8, 1.3) if not _rapido else .15).timeout.connect(func():
 					if _gen == g and p and p.pode(quem_age):
-						var a := Bot.agir(p, quem_age, perfil_s(quem_age) if eh_bot(quem_age) else Bot.PERFIL_PADRAO)
+						var a := Bot.agir(p, quem_age, perfil_s(quem_age) if eh_bot(quem_age) else Bot.PERFIL_PADRAO, eh_bot(quem_age) and _time_tem_gente(Partida.tm(quem_age)))
 						if a.size() == 2: _cmd(["acao", quem_age, a[0], a[1]]))
 		"resultado":
 			_banner_resultado()
@@ -3294,7 +3311,7 @@ func _set_efeitos(ef: Array) -> void:
 	# cabe numa linha? senão quebra em duas, crescendo pra cima (o feltro e as cartas do rival ficam livres)
 	lb_efeitos.autowrap_mode = TextServer.AUTOWRAP_OFF
 	lb_efeitos.custom_minimum_size.x = 0
-	if F_TXT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > W - 20:
+	if F_TXT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(16)).x > W - 20:
 		lb_efeitos.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lb_efeitos.custom_minimum_size.x = W - 12
 	lb_efeitos.text = txt
@@ -3310,14 +3327,14 @@ func balao(s: int, txt: String, grande := false) -> void:
 	var b: Label = bub_r[r]
 	b.text = txt
 	b.add_theme_font_override("font", F_TXT)
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_size_override("font_size", fs(16))
 	b.add_theme_color_override("font_color", Color("8a1418") if grande else Color("1e0c08"))
 	b.visible = true
 	b.modulate.a = 1.0
 	# na dupla os balões dos lados dividem a largura: fala comprida quebra em duas linhas
 	b.autowrap_mode = TextServer.AUTOWRAP_OFF
 	b.custom_minimum_size.x = 0
-	if lug == 4 and r != 0 and F_TXT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > 92:
+	if lug == 4 and r != 0 and F_TXT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(16)).x > 92:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.custom_minimum_size.x = 92
 	b.size = Vector2.ZERO
@@ -3480,7 +3497,7 @@ func toast(txt: String, sub := "", cor := COR_OURO, segura := 1.7) -> void:
 	vb.add_theme_constant_override("separation", 0)
 	v.add_child(vb)
 	# título comprido não cabe em letra gótica grande: cai pra letra de texto
-	var largo := F_TIT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x > W - 20
+	var largo := F_TIT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(24, F_TIT)).x > W - 20
 	var l := label(txt, F_TXT if largo else F_TIT, 16 if largo else 24, cor)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if largo:
@@ -3708,7 +3725,7 @@ func tela_copos() -> void:
 		# o rosto de quem bebe fica no painel: suando antes, reage depois
 		v.add_child(centro(_mini_rosto(r.get("id", "gente"), "preocupado", "rosto_copo")))
 	var quem_bebe := nome_s(c.seat) + " vai beber"
-	if F_TIT.get_string_size(quem_bebe, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x > 196: quem_bebe = curto_s(c.seat) + " vai beber"
+	if F_TIT.get_string_size(quem_bebe, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(24, F_TIT)).x > 196: quem_bebe = curto_s(c.seat) + " vai beber"
 	v.add_child(titulo("Escolha seu copo" if eu else quem_bebe, 24, COR_OSSO))
 	# quem provoca: o rival da frente (se você bebe) ou o próprio que bebe
 	var quem_fala: int = rival_frente() if eu else c.seat
@@ -3822,7 +3839,7 @@ func _revelar_copo() -> void:
 	else:
 		som("alivio", -4)
 		rev.add_theme_font_override("font", F_TXT)
-		rev.add_theme_font_size_override("font_size", 16)
+		rev.add_theme_font_size_override("font_size", fs(16))
 		var sob := frase_s(c.seat, "sobrevive")
 		rev.text = "Só cachaça. Ufa." if c.seat == meu else ("“%s”" % sob if sob != "" else "Só cachaça.")
 		if c.seat == meu:
@@ -3992,7 +4009,7 @@ func _linha_stats(txt: String) -> Label:
 	var t := txt.left(1).to_upper() + txt.substr(1)
 	var l := label(t, F_TXT, 16, COR_DIM)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if F_TXT.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > 184:
+	if F_TXT.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(16)).x > 184:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = 184
 	return l

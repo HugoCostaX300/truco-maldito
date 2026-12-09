@@ -135,12 +135,15 @@ static func _simular(p: Partida, maos: Array, ws: Array, vaza: Dictionary, turno
 
 
 ## Devolve [acao, arg] pro lugar s, ou [] se não é a vez dele.
-static func agir(p: Partida, s: int, r: Dictionary) -> Array:
+## so_jogar: parceiro de gente na dupla. Só escolhe a carta; pedir e responder é com o humano do time.
+static func agir(p: Partida, s: int, r: Dictionary, so_jogar := false) -> Array:
 	var op := p.opcoes(s)
 	if op.is_empty(): return []
 	var h := p.h
 	if h.get("ferro", false):
 		return ["jogar", rng.randi_range(0, h.hands[s].size() - 1)]
+	if so_jogar and not h.env.pend and h.truco.pend == null and "jogar" in op:
+		return ["jogar", _melhor_carta(p, s)]
 	var t := Partida.tm(s)
 	var ep := Cartas.pontos_envido(h.orig[s])
 	var pe := chance_env(p, s, ep)
@@ -173,6 +176,11 @@ static func agir(p: Partida, s: int, r: Dictionary) -> Array:
 		_pensou[s] = marca
 		var pr := prob(p, s)
 		if (pr >= r.callT and _rnd(p) < .75) or (pr < .3 and _rnd(p) < r.bluff): return ["truco", null]
+	return ["jogar", _melhor_carta(p, s)]
+
+
+static func _melhor_carta(p: Partida, s: int) -> int:
+	var h := p.h
 	var best := 0
 	var bv := -1.0
 	for i in h.hands[s].size():
@@ -181,7 +189,7 @@ static func agir(p: Partida, s: int, r: Dictionary) -> Array:
 		if v > bv:
 			bv = v
 			best = i
-	return ["jogar", best]
+	return best
 
 
 ## Compra na loja (ou passa). Sempre marca o lugar como pronto.

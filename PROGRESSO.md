@@ -77,6 +77,10 @@ Trabalhar até o limite; retomadas agendadas 23:35 e 05:00 (BRT). Ir melhorando 
   - Tempo: avisos seguram 1,7 s (era 1,1; sinais 3 s; toast(..., segura)); empilham pela altura real e param antes dos botões. Balões: 2,6 a 5 s (era 1,8 a 4).
   - Teste novo: `--tela=dica` (dupla, parceiro faz sinal e você pega o de um rival). Testes: regras 45.089 ok, aula x3, --auto campanha/dupla/clássico, online, humano, arrasto.
   - Print: prints/godot-v027-legivel.png.
+- [x] v0.28 (pedido do Hugo 2026-12-09 17:21: "quando eu falei diminuir os textos era o tamanho da letra, ta tudo muito grande e ilegivel. Quando jogar com o bot, mesmo ele sendo o mão, é o Player que tem que decidir aceitar ou não as jogadas"). NÃO publicada no artifact.
+  - Letra: LETRA 0.75 e fs(n, fonte) em label(), _tema (default_font_size, Button) e balões; mínimo 8 (12 pra Jacquard). CONTORNO 2 (era maior). Fontes com antialiasing GRAY, hinting NONE, subpixel AUTO (pixel font fora da grade ficava torta: "VENEND", "AP OSTA").
+  - Dupla: Bot.agir(..., so_jogar) quando o bot é do time de alguém humano (_time_tem_gente): sem aposta pendente ele só joga carta (_melhor_carta); truco/envido/flor e respostas ficam com a pessoa (_respondente já mandava as respostas pra ela).
+  - Testes: regras 45.089 ok, aula gaúcho/paulista, --auto dupla/clássico/avulso, online separados host x convidado. Print: prints/godot-v028-letra.png.
 - Teste de UI: `-- --humano` aperta botões ao acaso (printerr a cada 40 cliques, sai em 220).
 - Debug: `-- --fotos --tela=regras|historico|coringa|coringa2` abre a tela direto (sem auto).
 
