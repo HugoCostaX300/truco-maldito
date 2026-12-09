@@ -1,0 +1,33 @@
+class_name Rivais
+## Os quatro rivais da casa, em ordem.
+
+const LISTA := [
+	{"id": "ze", "curto": "Zé", "nome": "Zé Pinga", "sub": "Bebe mais do que joga. Blefa muito, corre fácil.",
+		"callT": .62, "accT": .5, "raiseT": .82, "bluff": .2, "fear": .1, "envC": 25,
+		"fala": {"truco": ["Truuuco, compadre!", "Vai encarar?", "Truco! Segura essa."], "ganha": ["Hehe, sorte de bêbado.", "Eita, ganhei? Ganhei!"],
+			"perde": ["Opa... cadê meu copo?", "Errei de carta. Ou de copo."], "quero": ["Quero, ué!", "Quero! Acho."],
+			"entra": ["Senta aí, compadre. Paga uma?", "Opa, freguês novo!"],
+			"bebe": ["Saúde... eu acho.", "Esse tem cara de cachaça boa."], "sobrevive": ["Hehe! Mais uma!", "Nem senti."],
+			"voce_bebe": ["Vira, compadre!", "Bebe que passa."]}},
+	{"id": "brigida", "curto": "Brígida", "nome": "Dona Brígida", "sub": "Conta as cartas de cabeça. Paciente e fria.",
+		"callT": .7, "accT": .46, "raiseT": .8, "bluff": .07, "fear": .25, "envC": 27,
+		"fala": {"truco": ["Truco, meu filho.", "Vamos ver a sua coragem.", "Truco. Sem pressa."], "ganha": ["Paciência paga.", "Eu avisei, meu filho."],
+			"perde": ["Hm. Essa foi tua.", "Anotado."], "quero": ["Quero."],
+			"entra": ["Corta o baralho, meu filho.", "Senta direito, meu filho."],
+			"bebe": ["Enterrei três maridos. Não temo copo.", "Deus me guarde."], "sobrevive": ["Água benta, só pode."],
+			"voce_bebe": ["Escolhe com fé, meu filho.", "Reza antes."]}},
+	{"id": "ramires", "curto": "Ramires", "nome": "Caolho Ramires", "sub": "Um olho só e nenhum medo. Sobe tudo.",
+		"callT": .58, "accT": .38, "raiseT": .7, "bluff": .16, "fear": .05, "envC": 26,
+		"fala": {"truco": ["TRUCO! E não pisca.", "Treme não, guri.", "TRUCO! Aguenta!"], "ganha": ["Fácil demais.", "Chora não, guri."],
+			"perde": ["Grrr.", "Sorte. Só sorte."], "quero": ["Quero e quero mais!", "QUERO!"],
+			"entra": ["Um olho basta pra te ler.", "Perdi o olho numa mesa dessas."],
+			"bebe": ["Me dá esse copo.", "Já bebi coisa pior."], "sobrevive": ["HA! Nem fez cócega."],
+			"voce_bebe": ["Bebe, guri. Olhando pra mim."]}},
+	{"id": "dono", "curto": "O Dono", "nome": "O Dono", "sub": "Dono do bar e da bandeja. Ninguém nunca viu ele beber.",
+		"callT": .66, "accT": .43, "raiseT": .74, "bluff": .12, "fear": .3, "envC": 27,
+		"fala": {"truco": ["Truco. A casa sempre aposta.", "Truco... e o copo te espera."], "ganha": ["A casa agradece.", "A casa sempre ganha."],
+			"perde": ["Interessante.", "Anote na conta."], "quero": ["Quero."],
+			"entra": ["Bem-vindo à minha mesa.", "A casa paga a primeira rodada."],
+			"bebe": ["Hm. Faz tempo.", "Eu sei qual é o copo. Será?"], "sobrevive": ["Claro."],
+			"voce_bebe": ["Fique à vontade.", "A casa recomenda o terceiro."]}},
+]

@@ -1,0 +1,35 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+config/name="Truco Maldito"
+config/description="Truco espanhol num bar maldito: apostas, loja de truques sujos e um copo envenenado."
+config/version="0.1.0"
+run/main_scene="res://cenas/main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.043, 0.024, 0.02, 1)
+boot_splash/image="res://splash.png"
+boot_splash/fullsize=true
+boot_splash/use_filter=false
+config/icon="res://icone.png"
+
+[display]
+window/size/viewport_width=216
+window/size/viewport_height=384
+window/size/window_width_override=432
+window/size/window_height_override=768
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/stretch/scale_mode="fractional"
+window/handheld/orientation=6
+
+[gui]
+theme/custom="res://tema.tres"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_vertices_to_pixel=true
+environment/defaults/default_clear_color=Color(0.043,0.024,0.02,1)
