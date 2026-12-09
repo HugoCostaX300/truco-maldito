@@ -170,6 +170,27 @@ kkkk
     return img.resize((w * g, h * g), Image.NEAREST) if g > 1 else img
 
 
+def copo_mini(estado):
+    """copo pequeno (8x10 com contorno) da fileira dos outros na mesa"""
+    img = nova(8, 10)
+    liq = {'cheio': ('g4', 'g3', 'g3'), 'veneno': ('z1', 'v3', 'z2')}.get(estado)
+    cor = {'k': P['k'], 'O': P['o4'], 'o': P['o3'], 'g': (243, 234, 214, 90)}
+    if liq: cor.update({'Y': P[liq[0]], 'L': P[liq[1]], 'M': P[liq[2]]})
+    else: cor.update({'Y': cor['g'], 'L': cor['g'], 'M': cor['g']})
+    stamp(img, """
+kOggggok
+kOggggok
+kOYYYYok
+kOLLLLok
+kOLMMLok
+kOLLLLok
+.kOLLok.
+.kOLLok.
+.kOooOk.
+..kkkk..""", 0, 0, cor)
+    return img
+
+
 def moeda():
     img = nova(7, 7)
     stamp(img, """
@@ -444,6 +465,7 @@ def gerar():
     for e in ('cheio', 'vazio', 'veneno'):
         salvar(copo(e), f'cenario/copo_{e}.png')
         salvar(copo(e, 3), f'cenario/copo_{e}_g.png')
+        salvar(copo_mini(e), f'cenario/copo_mini_{e}.png')
     salvar(moeda(), 'ui/moeda.png')
     for n in range(9):
         salvar(pilha(n), f'ui/pilha_{n}.png')

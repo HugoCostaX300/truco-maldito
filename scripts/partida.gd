@@ -24,7 +24,7 @@ const HAB := [
 	{"k": "cabresto", "n": "Cabresto", "c": 120, "alvo": true, "d": "O rival é obrigado a dizer quero pra tudo."},
 	{"k": "maonova", "n": "Mão nova", "c": 80, "alvo": false, "d": "Troca suas 3 cartas por outras do baralho."},
 	{"k": "troca", "n": "Troca forçada", "c": 140, "alvo": true, "d": "Troca a sua mão com a do rival."},
-	{"k": "copo", "n": "Copo marcado", "c": 70, "alvo": false, "d": "Descobre se um copo é veneno. Só você sabe."},
+	{"k": "copo", "n": "Copo marcado", "c": 70, "alvo": false, "d": "Descobre se um copo da sua fileira é veneno. Só você sabe."},
 	{"k": "seguro", "n": "Seguro", "c": 100, "alvo": false, "d": "Se perder a mão trucada, não bebe. Segredo até usar."},
 ]
 const FX := {"blefe": ["Blefe insano", 50], "mentira": ["Envido mentiroso", 30], "virada": ["Virada", 40],
@@ -34,8 +34,8 @@ var rng := RandomNumberGenerator.new()
 var n := 2
 var nomes: Array = []
 var chips := {"A": MOEDAS0, "B": MOEDAS0}
-var copos: Array = []
-var marcas := {}          # seat -> {indice_do_copo: veneno?}
+var copos: Array = []     # uma fileira por lugar: copos[s] = [{veneno, bebido}, ...], 1 veneno em cada
+var marcas := {}          # seat -> {indice_do_copo_na_fileira_dele: veneno?}
 var mao_next := 0
 var mao_no := 0
 var fase := "loja"        # loja, jogo, resultado, copo, fim
@@ -93,16 +93,36 @@ func ante() -> int:
 	return 5 + 5 * int((mao_no - 1) / 5)
 
 
+## fileiras novas pra todo mundo (cada lugar tem a sua, com um veneno)
 func nova_bandeja() -> void:
 	marcas = {}
-	var v := rng.randi_range(0, n_copos - 1)
 	copos = []
-	for i in n_copos: copos.append({"veneno": i == v, "bebido": false})
+	for s in n: copos.append(_fileira())
 
 
-func copos_rest() -> int:
+func _fileira() -> Array:
+	var v := rng.randi_range(0, n_copos - 1)
+	var f: Array = []
+	for i in n_copos: f.append({"veneno": i == v, "bebido": false})
+	return f
+
+
+func nova_fileira(s: int) -> void:
+	copos[s] = _fileira()
+	marcas.erase(s)
+
+
+## copos que ainda restam na fileira de s
+func copos_rest(s: int) -> int:
 	var k := 0
-	for c in copos: if not c.bebido: k += 1
+	for c in copos[s]: if not c.bebido: k += 1
+	return k
+
+
+func copos_bebidos() -> int:
+	var k := 0
+	for f in copos:
+		for c in f: if c.bebido: k += 1
 	return k
 
 
@@ -384,10 +404,11 @@ func comprar(s: int, k: String, alvo: int = -1) -> bool:
 		"copo":
 			var m: Dictionary = marcas.get(s, {})
 			var l: Array = []
-			for i in copos.size(): if not copos[i].bebido and not m.has(i): l.append(i)
+			var fl: Array = copos[s]
+			for i in fl.size(): if not fl[i].bebido and not m.has(i): l.append(i)
 			if l.is_empty(): return false
 			var i: int = l[rng.randi_range(0, l.size() - 1)]
-			m[i] = copos[i].veneno
+			m[i] = fl[i].veneno
 			marcas[s] = m
 			log_("%s comprou algo em segredo." % nm)
 		"seguro":
@@ -635,16 +656,18 @@ func continuar() -> void:
 		"veneno":
 			fim_jogo(castigo.team, "veneno")
 		"nova":
-			if copos_rest() <= 1:
-				nova_bandeja()
-				log_("Sobrou só o veneno. Bandeja nova.")
+			for s in n:
+				if copos_rest(s) <= 1:
+					nova_fileira(s)
+					log_("Sobrou só o veneno pra %s. Fileira nova." % nomes[s])
 			nova_mao()
 
 
 func beber(s: int, i: int) -> bool:
 	if fase != "copo" or castigo == null or s != castigo.seat or castigo.copo >= 0: return false
-	if i < 0 or i >= copos.size() or copos[i].bebido: return false
-	var c: Dictionary = copos[i]
+	var fl: Array = copos[s]
+	if i < 0 or i >= fl.size() or fl[i].bebido: return false
+	var c: Dictionary = fl[i]
 	c.bebido = true
 	castigo.copo = i
 	castigo.veneno = c.veneno

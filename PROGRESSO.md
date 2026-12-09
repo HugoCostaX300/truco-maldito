@@ -81,6 +81,11 @@ Trabalhar até o limite; retomadas agendadas 23:35 e 05:00 (BRT). Ir melhorando 
   - Letra: LETRA 0.75 e fs(n, fonte) em label(), _tema (default_font_size, Button) e balões; mínimo 8 (12 pra Jacquard). CONTORNO 2 (era maior). Fontes com antialiasing GRAY, hinting NONE, subpixel AUTO (pixel font fora da grade ficava torta: "VENEND", "AP OSTA").
   - Dupla: Bot.agir(..., so_jogar) quando o bot é do time de alguém humano (_time_tem_gente): sem aposta pendente ele só joga carta (_melhor_carta); truco/envido/flor e respostas ficam com a pessoa (_respondente já mandava as respostas pra ela).
   - Testes: regras 45.089 ok, aula gaúcho/paulista, --auto dupla/clássico/avulso, online separados host x convidado. Print: prints/godot-v028-letra.png.
+- [x] v0.29 (pedido do Hugo 2026-12-09 18:55: "tem uns textos que no 2d ta ruim de enxergar, as curvaturas das palavras. E não faz sentido todos dividirem os mesmos copos, cada um tem que ter sua fileira, pra cada vez que a pessoa perder, aumenta só a chance dela morrer, não do outro"). NÃO publicada no artifact.
+  - Letra: Jacquard12 (gótica) virou F_LOGO e só aparece no logo do menu. F_TIT agora é Jersey10 (títulos, avisos, carimbos, barra do topo).
+  - Copos: Partida.copos[s] = fileira de cada lugar (n_copos, 1 veneno em cada). copos_rest(s), copos_bebidos(), nova_fileira(s) (quando sobra só o veneno, só aquela fileira renova). Copo marcado marca um copo da SUA fileira. Bot usa a própria fileira (medo, loja, escolha do copo).
+  - Mesa: a sua fileira segue grande no canto do feltro ("SEU VENENO 1/N"); a dos outros é miniatura (arte/cenario/copo_mini_{cheio,vazio,veneno}.png, 8x10, ferramentas/cenario.py copo_mini) + "1/N", embaixo da placa do rival (duelo) ou do nome (dupla), subindo junto com o nome quando a faixa de dicas aparece. _fileiras() em _placas(). Tela de beber mostra a fileira de quem bebe (marcas só se for você).
+  - Testes: regras 49.491 ok (novos: copo sai só da fileira de quem bebeu, fileira dos outros não mexe, um veneno por fileira), aula gaúcho/paulista, --auto campanha/dupla/clássico/avulso, online separados. Print: prints/godot-v029-copos.png.
 - Teste de UI: `-- --humano` aperta botões ao acaso (printerr a cada 40 cliques, sai em 220).
 - Debug: `-- --fotos --tela=regras|historico|coringa|coringa2` abre a tela direto (sem auto).
 

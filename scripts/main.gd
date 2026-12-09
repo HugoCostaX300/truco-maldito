@@ -15,6 +15,7 @@ const CONTORNO := 2      # espessura do contorno das letras (px da tela base)
 const LETRA := 0.75      # escala de todas as letras (o Hugo achou 16 grande demais no celular)
 const PREMIO := 40
 
+var F_LOGO: FontFile   # letra gótica: só no logo (cheia de curva, ruim de ler no resto)
 var F_TIT: FontFile
 var F_TXT: FontFile
 var F_ROT: FontFile
@@ -123,6 +124,7 @@ var retr: Array = [null, null, null, null]       # Sprite2D
 var backs_r: Array = [null, null, null, null]    # leque de versos de cada um
 var bub_r: Array = [null, null, null, null]      # balões (0 = o seu)
 var nome_r: Array = [null, null, null, null]     # nome embaixo do retrato (dupla)
+var fileira_r: Array = [null, null, null, null]  # copos de cada um dos outros (miniatura) + chance
 var chave_r: Array = ["", "ze_calmo", "", ""]    # textura atual (id_humor)
 var base_r: Array = [Vector2.ZERO, Vector2(72, 44), Vector2(72, 36), Vector2(-2, 50)]
 var _resp_r: Array = [null, null, null, null]
@@ -288,7 +290,7 @@ func _ready() -> void:
 		await get_tree().create_timer(1.8).timeout
 		var st := 1 if _teste_tela == "copos2" else 0
 		p.fase = "copo"
-		p.copos[2].bebido = true
+		p.copos[st][2].bebido = true
 		p.castigo = {"seat": st, "team": p.tm(st), "copo": -1, "veneno": false}
 		tela_copos()
 	elif _teste_tela.begins_with("fim"):
@@ -494,7 +496,8 @@ func _fonte(path: String) -> FontFile:
 
 
 func _fontes() -> void:
-	F_TIT = _fonte("res://fontes/Jacquard12-Regular.ttf")
+	F_LOGO = _fonte("res://fontes/Jacquard12-Regular.ttf")
+	F_TIT = _fonte("res://fontes/Jersey10-Regular.ttf")
 	F_TXT = _fonte("res://fontes/Jersey10-Regular.ttf")
 	F_ROT = _fonte("res://fontes/Silkscreen-Regular.ttf")
 
@@ -581,7 +584,7 @@ func botao(txt: String, estilo := "normal", cb: Callable = Callable()) -> Button
 ## tamanho de letra final: tudo passa por aqui (LETRA), título gótico nunca abaixo de 12
 func fs(n: int, fonte: FontFile = null) -> int:
 	var t := int(round(n * LETRA))
-	return maxi(12 if fonte == F_TIT else 8, t)
+	return maxi(12 if fonte == F_TIT or fonte == F_LOGO else 8, t)
 
 
 func label(txt: String, fonte: FontFile = null, tam := 16, cor := COR_OSSO) -> Label:
@@ -968,6 +971,21 @@ func _montar_ui() -> void:
 		l.visible = false
 		ui.add_child(l)
 		nome_r[r] = l
+		# a fileira de copos de cada um fica na frente dele
+		var fr := Node2D.new()
+		fr.visible = false
+		for i in 6:
+			var cs := Sprite2D.new()
+			cs.texture = T("cenario/copo_mini_cheio.png")
+			cs.centered = false
+			cs.position = Vector2(i * 7, 0)
+			fr.add_child(cs)
+		var ch := label("", F_TXT, 16, COR_OSSO)
+		ch.name = "chance"
+		ch.position = Vector2(44, -3)
+		fr.add_child(ch)
+		ui.add_child(fr)
+		fileira_r[r] = fr
 	coach = _caixa_aula(W - 8)
 	coach.position = Vector2(4, 16)
 	coach.visible = false
@@ -1190,7 +1208,7 @@ func tela_inicio() -> void:
 	_render_vazio()
 	var v := vbox()
 	v.add_child(_logo())
-	v.add_child(texto("Um bar no fim da estrada. Quatro rivais, seis copos, um com veneno. Perdeu mão trucada, bebe."))
+	v.add_child(texto("Um bar no fim da estrada. Quatro rivais. Cada um tem seis copos, um com veneno. Perdeu mão trucada, bebe dos seus."))
 	v.add_child(_seletor_modo())
 	v.add_child(_minis())
 	if recorde: v.add_child(_linha_stats("Recorde: %s" % _pl(recorde, "rival derrubado", "rivais derrubados")))
@@ -1259,7 +1277,8 @@ func _logo() -> VBoxContainer:
 	logo.add_theme_constant_override("separation", -22)
 	var l2: Label
 	for par in [["Truco", COR_OSSO], ["Maldito", COR_SANGUE]]:
-		var l := titulo(par[0], 48, par[1])
+		var l := label(par[0], F_LOGO, 48, par[1])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.add_theme_color_override("font_shadow_color", Color("0b0605"))
 		l.add_theme_constant_override("shadow_offset_x", 0)
 		l.add_theme_constant_override("shadow_offset_y", 3)
@@ -1350,7 +1369,7 @@ func tela_rival() -> void:
 	v.add_child(titulo(r.nome, 24, COR_SANGUE if r.id == "dono" else COR_OSSO))
 	v.add_child(texto(r.sub))
 	if _tipo == "classico": v.add_child(texto("Sem loja, sem copos: truco por pontos." + (" Mão de onze vale 3." if modo == "paulista" else (" Mão de dez vale 4." if modo == "mineiro" else " Envido, flor e falta valem pontos.")), COR_OSSO))
-	else: v.add_child(texto("Você: %d moedas · %s: %d moedas. Bandeja nova, %d copos." % [moedas_eu, r.nome, 120 + 30 * rival_i, 3 if bandeja_curta else 6], COR_OSSO))
+	else: v.add_child(texto("Você: %d moedas · %s: %d moedas. %d copos pra cada um." % [moedas_eu, r.nome, 120 + 30 * rival_i, 3 if bandeja_curta else 6], COR_OSSO))
 	if _avulso:
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1371,7 +1390,7 @@ func tela_tutorial() -> void:
 	for linha in [
 		["cartas/1_espadas.png", "Três cartas por mão. Quem leva duas vazas ganha a aposta."],
 		["ui/pilha_4.png", "Truco sobe a aposta. Perdeu mão trucada, bebe um copo."],
-		["cenario/copo_veneno.png", "Um dos seis copos é veneno. Bebeu, saiu do jogo."],
+		["cenario/copo_veneno.png", "Cada um tem seus 6 copos, 1 é veneno. Bebeu, saiu do jogo."],
 		["ui/hab_espiar.png", "Antes de cada mão, a loja vende um truque sujo."],
 	]:
 		var hb := HBoxContainer.new()
@@ -1428,7 +1447,8 @@ func comecar_duelo() -> void:
 		p.deck_fixo = _aula_deck()
 		p.sem_coringa = true
 		p.mao_next = 0
-		for i in p.copos.size(): p.copos[i].veneno = i == 5
+		for f in p.copos:
+			for i in f.size(): f[i].veneno = i == 5
 	p.fala.connect(_on_fala)
 	p.facanha_feita.connect(_on_facanha)
 	p.mudou.connect(_on_mudou)
@@ -1504,7 +1524,7 @@ func _aplicar(c: Array) -> bool:
 			toast("Você viu", Cartas.nome(p.h.vistos[meu].back().c), Color("9ab4d4"))
 		if k == "copo":
 			for i in p.marcas.get(meu, {}):
-				if not antes_m.has(i): toast("Copo %d: %s" % [i + 1, "VENENO" if p.marcas[meu][i] else "limpo"], "marcado na bandeja", Color("6aff3a") if p.marcas[meu][i] else COR_OSSO)
+				if not antes_m.has(i): toast("Copo %d: %s" % [i + 1, "VENENO" if p.marcas[meu][i] else "limpo"], "marcado na sua fileira", Color("6aff3a") if p.marcas[meu][i] else COR_OSSO)
 		if k == "seguro": toast("Seguro ativo", "ninguém sabe", Color("9ab4d4"))
 	return ok
 
@@ -1830,7 +1850,7 @@ func _iniciar_aula_teste() -> void:
 		if _mostrado == "aula_fim":
 			_aula_teste = maxi(_aula_teste, 1000) + 1
 			if _aula_teste < 1004: return
-			print("AULA OK modo=%s moedas=%d copos_bebidos=%d" % [modo, p.chips.A, p.copos.filter(func(c): return c.bebido).size()])
+			print("AULA OK modo=%s moedas=%d copos_bebidos=%d" % [modo, p.chips.A, p.copos_bebidos()])
 			get_tree().quit()
 			return
 		var alvo: BaseButton = null
@@ -2404,7 +2424,8 @@ func _on_mudou() -> void:
 			if _teste_morte >= 0:
 				var x := _teste_morte
 				_teste_morte = -1
-				for i in p.copos.size(): p.copos[i].veneno = i == 2
+				for f in p.copos:
+					for i in f.size(): f[i].veneno = i == 2
 				p.castigo = {"seat": x, "team": Partida.tm(x), "copo": -1, "veneno": false}
 				p.fase = "copo"
 				p.mudou.emit.call_deferred()
@@ -2675,7 +2696,7 @@ func _render_vazio() -> void:
 	lb_info.text = _info_topo() if _tipo != "campanha" else "Rival %d/4" % (rival_i + 1)
 	pilha_spr.texture = T("ui/pilha_0.png")
 	var nc := 3 if bandeja_curta else 6
-	if p: nc = p.copos.size()
+	if p and p.copos.size() > meu: nc = p.copos[meu].size()
 	for i in 6:
 		copos_spr[i].texture = T("cenario/copo_cheio.png")
 		copos_spr[i].visible = i < nc and not (p and p.classico)
@@ -2721,13 +2742,14 @@ func _render() -> void:
 	_render_vira()
 	# copos (com marcas do Copo marcado)
 	var m: Dictionary = p.marcas.get(meu, {})
+	var fm: Array = p.copos[meu]
 	for i in 6:
-		copos_spr[i].visible = i < p.copos.size() and not p.classico
-		if i >= p.copos.size(): continue
-		var c: Dictionary = p.copos[i]
+		copos_spr[i].visible = i < fm.size() and not p.classico
+		if i >= fm.size(): continue
+		var c: Dictionary = fm[i]
 		copos_spr[i].texture = T("cenario/copo_%s.png" % ("vazio" if c.bebido and not c.veneno else ("veneno" if c.bebido else "cheio")))
 		copos_spr[i].modulate = Color(.6, 1.4, .6) if (m.get(i, null) == true and not c.bebido) else (Color(1.2, 1.2, 1.2) if m.get(i, null) == false and not c.bebido else Color.WHITE)
-	lb_bandeja.text = "VENENO 1/%d" % p.copos_rest() if not p.classico else "ATÉ %d" % p.meta
+	lb_bandeja.text = "SEU VENENO 1/%d" % p.copos_rest(meu) if not p.classico else "ATÉ %d" % p.meta
 	var val: int = h.truco.pend.val if h.truco.pend != null else h.truco.val
 	var vale: int = h.get("valor_fixo", p.valor(h.truco.val))
 	if p.classico:
@@ -2779,6 +2801,41 @@ func _placas() -> void:
 		l.position = base_r[r] + Vector2(-4, 47 if r != 2 else 44)
 		l.position.x = clampf(l.position.x, 0, W - l.size.x)   # nome inteiro na tela
 		l.position.y = mini(int(l.position.y), int(lb_efeitos.position.y) - 13) if lb_efeitos.visible and r != 2 else l.position.y
+	_fileiras()
+
+
+## fileira de copos de cada um dos outros: embaixo da placa (duelo) ou do nome (dupla)
+func _fileiras() -> void:
+	for r in [1, 2, 3]:
+		var fr: Node2D = fileira_r[r]
+		fr.visible = p != null and not p.classico and r < lug and p.copos.size() == p.n
+		if not fr.visible: continue
+		var st := lugar(r)
+		var fl: Array = p.copos[st]
+		for i in 6:
+			var cs: Sprite2D = fr.get_child(i)
+			cs.visible = i < fl.size()
+			if not cs.visible: continue
+			var c: Dictionary = fl[i]
+			cs.texture = T("cenario/copo_mini_%s.png" % ("veneno" if c.bebido and c.veneno else ("vazio" if c.bebido else "cheio")))
+		var rest := p.copos_rest(st)
+		var ch: Label = fr.get_node("chance")
+		ch.text = "1/%d" % rest
+		ch.add_theme_color_override("font_color", COR_SANGUE if rest <= 2 else COR_OSSO)
+		var larg := fl.size() * 7 + 1
+		ch.position.x = larg + 2
+		if lug == 2:
+			fr.position = placa_rival.position + Vector2(2, placa_rival.size.y + 3)
+		else:
+			var l: Label = nome_r[r]
+			var tot := larg + 2 + ch.size.x
+			var y := l.position.y + 12
+			# a faixa de dicas fica no alto do feltro: fileira e nome sobem pra não ficar por baixo dela
+			var teto := lb_efeitos.position.y - 11 if lb_efeitos.visible else 9999.0
+			if y > teto:
+				y = teto
+				l.position.y = y - 12
+			fr.position = Vector2(clampf(l.position.x + l.size.x / 2 - tot / 2, 2, W - tot - 2), y)
 
 
 func _set_moedas(l: Label, v: int, pre := "") -> void:
@@ -3460,8 +3517,7 @@ func _tunel(raio: float, dur: float, cor := Color(.02, .05, .01)) -> void:
 
 ## cachaça desce: o bar balança um pouco, mais a cada copo da noite
 func _tontura() -> void:
-	var n := 0
-	for cp in p.copos: if cp.bebido: n += 1
+	var n := p.copos_bebidos()
 	var amp := 1.5 + n * .8
 	var tw := create_tween()
 	for i in 6:
@@ -3496,7 +3552,7 @@ func toast(txt: String, sub := "", cor := COR_OURO, segura := 1.7) -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 0)
 	v.add_child(vb)
-	# título comprido não cabe em letra gótica grande: cai pra letra de texto
+	# título comprido não cabe em letra grande: cai pra letra de texto
 	var largo := F_TIT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(24, F_TIT)).x > W - 20
 	var l := label(txt, F_TXT if largo else F_TIT, 16 if largo else 24, cor)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3733,14 +3789,16 @@ func tela_copos() -> void:
 	if frase != "": v.add_child(texto(("%s: “%s”" % [curto_s(quem_fala), frase]) if eu else "“%s”" % frase, COR_OURO))
 	var parceiro: bool = not eu and Partida.tm(c.seat) == t_eu()
 	var txt_perdeu := "Você perdeu a mão trucada." if eu else nome_s(c.seat) + (" aceitou o truco e a dupla perdeu." if parceiro else " perdeu a mão trucada.")
-	v.add_child(texto(txt_perdeu + " Chance de veneno: 1 em %d." % p.copos_rest(), COR_DIM))
+	v.add_child(texto(txt_perdeu + " Chance de veneno: 1 em %d." % p.copos_rest(c.seat), COR_DIM))
 	if eh_gente(c.seat) and not eu: v.add_child(_linha_stats("escolhendo o copo..."))
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 3)
-	var m: Dictionary = p.marcas.get(meu, {})
-	for i in p.copos.size():
-		var cp: Dictionary = p.copos[i]
+	# só a sua fileira tem marcas que você conhece
+	var m: Dictionary = p.marcas.get(meu, {}) if eu else {}
+	var fl: Array = p.copos[c.seat]
+	for i in fl.size():
+		var cp: Dictionary = fl[i]
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 0)
 		var b := TextureButton.new()
@@ -3768,8 +3826,8 @@ func tela_copos() -> void:
 	abrir(v, "copos", 214)
 	if eu: _tunel(.82, 1.2, Color(.03, .015, .01))
 	if not _rapido and not _coracao.playing:
-		# coração acelera conforme a bandeja esvazia
-		_coracao.pitch_scale = 1.0 + (6 - p.copos_rest()) * .09
+		# coração acelera conforme a fileira de quem bebe esvazia
+		_coracao.pitch_scale = 1.0 + (6 - p.copos_rest(c.seat)) * .09
 		_coracao.play()
 	if _auto and eu:
 		get_tree().create_timer(.3 if _rapido else 1.6).timeout.connect(func(): if p and p.fase == "copo": _cmd(["beber", meu, Bot.copo(p, meu)]))
@@ -3785,7 +3843,8 @@ func _rival_hesita() -> void:
 		await get_tree().create_timer(.3).timeout
 	else:
 		var livres: Array[int] = []
-		for i in p.copos.size(): if not p.copos[i].bebido and i != escolha: livres.append(i)
+		var fl: Array = p.copos[quem]
+		for i in fl.size(): if not fl[i].bebido and i != escolha: livres.append(i)
 		livres.shuffle()
 		var ordem: Array[int] = livres.slice(0, mini(2, livres.size()))
 		ordem.append(escolha)
@@ -3907,8 +3966,7 @@ func fim_duelo() -> void:
 	var perdeu: bool = o.loser == t_eu()
 	som("derrota" if perdeu else "vitoria", -3)
 	_tunel(.95 if perdeu else 1.4, .7, Color(.02, .01, .01))
-	var bebidos := 0
-	for c in p.copos: if c.bebido: bebidos += 1
+	var bebidos := p.copos_bebidos()
 	var stats := "%s · %s · %s" % [_pl(p.mao_no, "mão", "mãos"), _pl(bebidos, "copo bebido", "copos bebidos"), _pl(_facanhas_duelo, "façanha", "façanhas")]
 	if p.classico: stats = "%s · %d a %d" % [_pl(p.mao_no, "mão", "mãos"), p.pontos[t_eu()], p.pontos[t_eles()]]
 	var v := vbox()
@@ -4105,7 +4163,7 @@ func tela_regras() -> void:
 			"Aposta: sobe a cada 5 mãos. " + escada + " Só quem aceitou pode subir de novo. Correr entrega a mão pelo valor de antes.", "",
 			"Aqui não tem envido nem flor.", ""])
 	linhas.append_array([
-		"Castigo: perdeu mão com truco aceito, bebe 1 dos 6 copos. Um é veneno.", "",
+		"Castigo: perdeu mão com truco aceito, bebe 1 dos seus 6 copos. Cada um tem sua fileira, com 1 veneno.", "",
 		"Moedas: ganha nas apostas e com façanhas: blefe insano +50, virada +40, coragem +20, sobrevivente +25" + (", envido mentiroso +30." if md == "gaucho" else "."), "",
 		"Loja: antes de cada mão, uma compra: espiar, mordaça, cabresto, mão nova, troca forçada, copo marcado ou seguro.", "",
 		"Coringa: raro. Quem tira escolhe que carta ele vira."])

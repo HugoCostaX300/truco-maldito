@@ -95,7 +95,7 @@ func _partida(n: int, semente: int, modo := "gaucho", op := {}) -> void:
 	if op.get("copos", 0):
 		p.n_copos = op.copos
 		p.nova_bandeja()
-		ok(p.copos.size() == op.copos, "bandeja com %d copos" % op.copos)
+		ok(p.copos.size() == n and p.copos[0].size() == op.copos, "fileiras de %d copos" % op.copos)
 	if op.get("classico", false):
 		p.classico = true
 		p.sem_coringa = true
@@ -161,8 +161,18 @@ func _partida(n: int, semente: int, modo := "gaucho", op := {}) -> void:
 				p.continuar()
 			"copo":
 				ok(not p.classico, "clássico não tem copo")
-				var i := Bot.copo(p, p.castigo.seat)
-				ok(p.beber(p.castigo.seat, i), "bebeu")
+				var cs: int = p.castigo.seat
+				var antes := var_to_str(p.copos)
+				var resto := p.copos_rest(cs)
+				var i := Bot.copo(p, cs)
+				ok(p.beber(cs, i), "bebeu")
+				ok(p.copos_rest(cs) == resto - 1, "copo saiu da fileira de quem bebeu")
+				var outros_iguais := true
+				var velho: Array = str_to_var(antes)
+				for o in p.n:
+					if o != cs and var_to_str(velho[o]) != var_to_str(p.copos[o]): outros_iguais = false
+				ok(outros_iguais, "fileira dos outros não mexe")
+				for f in p.copos: ok(f.filter(func(c): return c.veneno).size() == 1, "um veneno por fileira")
 	if p.classico:
 		ok(p.pontos.A >= p.meta or p.pontos.B >= p.meta, "clássico acabou na meta")
 		ok(p.chips.A == Partida.MOEDAS0 and p.chips.B == Partida.MOEDAS0, "clássico não mexe em moedas")

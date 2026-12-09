@@ -147,7 +147,7 @@ static func agir(p: Partida, s: int, r: Dictionary, so_jogar := false) -> Array:
 	var t := Partida.tm(s)
 	var ep := Cartas.pontos_envido(h.orig[s])
 	var pe := chance_env(p, s, ep)
-	var medo: float = r.fear / maxf(1, p.copos_rest())
+	var medo: float = r.fear / maxf(1, p.copos_rest(s))
 	var meu: int = p.chips[t]
 	var dele: int = p.chips[Partida.ot(t)]
 	if h.env.pend:
@@ -218,7 +218,7 @@ static func loja_cmds(p: Partida, s: int, r: Dictionary) -> Array:
 		cmds.append(["coringa", s, cc.n, cc.s])
 	var t := Partida.tm(s)
 	var m: int = p.chips[t]
-	var aperto := p.copos_rest() <= 3
+	var aperto := p.copos_rest(s) <= 3
 	# loja custa 12+ apostas: só compra com bolso folgado, ou quando a bandeja aperta
 	if _rnd(p) < (.3 if aperto else .55):
 		cmds.append(["pronto", s])
@@ -232,7 +232,7 @@ static func loja_cmds(p: Partida, s: int, r: Dictionary) -> Array:
 	if soma <= 12 and top <= 8:
 		l.append("maonova")
 		if _rnd(p) < .35: l.push_front("troca")
-	if p.copos_rest() <= 3: l.append("seguro" if _rnd(p) < .5 else "copo")
+	if p.copos_rest(s) <= 3: l.append("seguro" if _rnd(p) < .5 else "copo")
 	if top >= 11 or soma >= 26: l.append("cabresto" if _rnd(p) < .55 else "mordaca")
 	if _rnd(p) < r.bluff * 2: l.append("mordaca")
 	l.append("espiar")
@@ -252,8 +252,9 @@ static func copo(p: Partida, s: int) -> int:
 	var livres: Array = []
 	var limpos: Array = []
 	var nao_veneno: Array = []
-	for i in p.copos.size():
-		if p.copos[i].bebido: continue
+	var fl: Array = p.copos[s]
+	for i in fl.size():
+		if fl[i].bebido: continue
 		livres.append(i)
 		if m.get(i, null) == false: limpos.append(i)
 		if m.get(i, null) != true: nao_veneno.append(i)
