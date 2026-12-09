@@ -115,19 +115,22 @@ var _aula_passo := ""
 var _aula_teste := 0
 var coach: PanelContainer
 # ---- mesa: quantos lugares, qual é o seu e quem senta em cada um
-var lug := 2               # 2 (duelo) ou 4 (dupla)
+var lug := 2               # 2 (duelo), 4 (dupla) ou 6 (trio, só online)
 var meu := 0               # seu lugar (no online o convidado não é o 0)
 var quem_e: Array = []     # por lugar: {"tipo": "eu"|"bot"|"gente", "char": índice em Rivais.LISTA (-1 = gente), "nome": String}
 var cfg_mesa := {}         # como comecar_duelo monta a próxima partida (ver _cfg_duelo e tela_dupla)
-## retratos por lugar relativo (0 = você, 1 = à direita/à frente no duelo, 2 = à frente, 3 = à esquerda)
-var retr: Array = [null, null, null, null]       # Sprite2D
-var backs_r: Array = [null, null, null, null]    # leque de versos de cada um
-var bub_r: Array = [null, null, null, null]      # balões (0 = o seu)
-var nome_r: Array = [null, null, null, null]     # nome embaixo do retrato (dupla)
-var fileira_r: Array = [null, null, null, null]  # copos de cada um dos outros (miniatura) + chance
-var chave_r: Array = ["", "ze_calmo", "", ""]    # textura atual (id_humor)
-var base_r: Array = [Vector2.ZERO, Vector2(72, 44), Vector2(72, 36), Vector2(-2, 50)]
-var _resp_r: Array = [null, null, null, null]
+## retratos por lugar relativo (0 = você, 1 = à direita/à frente no duelo, 2 = à frente, 3 = à esquerda;
+## no trio 1..5 vão da direita pra esquerda em arco)
+const RS := [1, 2, 3, 4, 5]
+var retr: Array = [null, null, null, null, null, null]       # Sprite2D
+var backs_r: Array = [null, null, null, null, null, null]    # leque de versos de cada um
+var bub_r: Array = [null, null, null, null, null, null]      # balões (0 = o seu)
+var nome_r: Array = [null, null, null, null, null, null]     # nome embaixo do retrato (dupla/trio)
+var fileira_r: Array = [null, null, null, null, null, null]  # copos de cada um dos outros (miniatura) + chance
+var chave_r: Array = ["", "ze_calmo", "", "", "", ""]        # textura atual (id_humor)
+var base_r: Array = [Vector2.ZERO, Vector2(72, 44), Vector2(72, 36), Vector2(-2, 50), Vector2.ZERO, Vector2.ZERO]
+var _resp_r: Array = [null, null, null, null, null, null]
+var esc_r := 1.0           # escala dos retratos (no trio ficam menores pra caber cinco)
 var coach_cab: Label
 var coach_lb: Label
 
@@ -154,6 +157,8 @@ func _ready() -> void:
 		if a.begins_with("--modo=") and a.split("=")[1] in Cartas.MODOS: _set_modo(a.split("=")[1])
 		if a.begins_with("--online="): _online_teste = a.split("=")[1]
 		if a == "--separados": _online_arranjo = "separados"
+		if a.begins_with("--formato="): _online_formato = clampi(int(a.split("=")[1]), 1, 3)
+		if a.begins_with("--convidados="): _teste_conv = maxi(1, int(a.split("=")[1]))
 		if a == "--classico":
 			_online_classico = true
 			_dupla_classico = true
@@ -171,6 +176,9 @@ func _ready() -> void:
 	elif _teste_tela == "escolher": tela_escolher()
 	elif _teste_tela == "aula": tela_aula()
 	elif _teste_tela == "historico": tela_historico()
+	elif _teste_tela == "online":
+		_online_formato = 3
+		tela_online()
 	elif _teste_tela.begins_with("coringa"):
 		if _teste_tela == "coringa2": _coringa_naipe = "oros"
 		tutorial_visto = true
@@ -670,7 +678,7 @@ func _montar_mundo() -> void:
 	mundo.add_child(po)
 	rival_spr = spr("rivais/ze_calmo.png", Vector2(72, 44))
 	retr[1] = rival_spr
-	for r in [2, 3]:
+	for r in [2, 3, 4, 5]:
 		retr[r] = spr("rivais/ze_calmo.png", base_r[r])
 		retr[r].visible = false
 	fumaca = CPUParticles2D.new()
@@ -689,7 +697,7 @@ func _montar_mundo() -> void:
 	rival_backs.position = Vector2(93, 94)
 	mundo.add_child(rival_backs)
 	backs_r[1] = rival_backs
-	for r in [2, 3]:
+	for r in [2, 3, 4, 5]:
 		backs_r[r] = Node2D.new()
 		mundo.add_child(backs_r[r])
 	# a mesa de novo por cima do rival: quando ele cai, some atrás dela
@@ -715,18 +723,19 @@ func _montar_mundo() -> void:
 var _resp: Tween
 ## todo mundo sentado respira (1 px pra cima e pra baixo, cada um no seu ritmo)
 func _respirar() -> void:
-	for r in [1, 2, 3]:
+	for r in RS:
 		if _resp_r[r]: _resp_r[r].kill()
 		var sp: Sprite2D = retr[r]
-		var vis: bool = r == 1 or lug == 4
+		var vis: bool = r < lug
 		sp.visible = vis
 		backs_r[r].visible = vis
 		if not vis: continue
 		var b: Vector2 = base_r[r]
 		sp.position = b
 		sp.modulate = Color.WHITE
-		sp.scale = Vector2.ONE
-		backs_r[r].position = b + Vector2(21, 50)
+		sp.scale = Vector2(esc_r, esc_r)
+		backs_r[r].position = b + Vector2(21, 50) * esc_r
+		backs_r[r].scale = Vector2(esc_r, esc_r)
 		var tw := sp.create_tween().set_loops()
 		tw.tween_interval(r * .37)
 		tw.tween_property(sp, "position:y", b.y - 1, 1.1 + r * .1).set_trans(Tween.TRANS_SINE)
@@ -737,15 +746,26 @@ func _respirar() -> void:
 
 ## na dupla: parceiro no meio, rivais nos cantos (mais baixos, como se estivessem dos lados da mesa)
 func _arrumar_mesa() -> void:
-	if lug == 4:
-		base_r = [Vector2.ZERO, Vector2(146, 50), Vector2(72, 36), Vector2(-2, 50)]
+	esc_r = 1.0
+	if lug == 6:
+		# trio: cinco em arco, os de longe mais altos e por trás
+		esc_r = .72
+		base_r = [Vector2.ZERO, Vector2(162, 66), Vector2(118, 50), Vector2(82, 42), Vector2(46, 50), Vector2(2, 66)]
+	elif lug == 4:
+		base_r = [Vector2.ZERO, Vector2(146, 50), Vector2(72, 36), Vector2(-2, 50), Vector2.ZERO, Vector2.ZERO]
 	else:
-		base_r = [Vector2.ZERO, Vector2(72, 44), Vector2(72, 36), Vector2(-2, 50)]
+		base_r = [Vector2.ZERO, Vector2(72, 44), Vector2(72, 36), Vector2(-2, 50), Vector2.ZERO, Vector2.ZERO]
+	# quem está mais longe fica por trás
+	var idx: Array = []
+	for r in RS: idx.append(retr[r].get_index())
+	idx.sort()
+	var ordem: Array = [3, 2, 4, 1, 5] if lug == 6 else RS
+	for k in ordem.size(): mundo.move_child(retr[ordem[k]], idx[k])
 	_respirar()
-	for r in [1, 2, 3]:
-		if nome_r[r]: nome_r[r].visible = lug == 4
-	if lug == 4:
-		for r in [1, 2, 3]:
+	for r in RS:
+		if nome_r[r]: nome_r[r].visible = lug >= 4 and r < lug
+	if lug >= 4:
+		for r in range(1, lug):
 			var s := lugar(r)
 			var r_ := perfil_s(s)
 			_rosto_r(r, r_.id if not r_.is_empty() else "gente", "calmo")
@@ -787,7 +807,7 @@ func _process(dt: float) -> void:
 	_olho_t -= dt
 	if _olho_t <= 0:
 		_olho_t = randf_range(2.2, 5.0)
-		var r: int = [1, 2, 3].pick_random() if lug == 4 else 1
+		var r: int = randi_range(1, lug - 1)
 		var k: String = chave_r[r]
 		if k != "" and not k.ends_with("_x") and retr[r].visible:
 			retr[r].texture = T("rivais/%s_p.png" % k)
@@ -961,8 +981,8 @@ func _montar_ui() -> void:
 	bub_rival = _balao()
 	bub_rival.position = Vector2(140, 40)
 	bub_eu = _balao()
-	bub_r = [bub_eu, bub_rival, _balao(), _balao()]
-	for r in [1, 2, 3]:
+	bub_r = [bub_eu, bub_rival, _balao(), _balao(), _balao(), _balao()]
+	for r in RS:
 		var l := label("", F_ROT, 8, COR_OSSO)
 		l.add_theme_constant_override("outline_size", 3)
 		l.add_theme_color_override("font_outline_color", Color("0b0605"))
@@ -1464,7 +1484,7 @@ func comecar_duelo() -> void:
 	_arrumar_mesa()
 	_render_vazio()
 	# quem está do outro lado sai do escuro
-	for r in [1, 2, 3]:
+	for r in RS:
 		if not retr[r].visible: continue
 		retr[r].modulate = Color(0, 0, 0)
 		retr[r].create_tween().tween_property(retr[r], "modulate", Color.WHITE, .7).set_delay(r * .15).set_trans(Tween.TRANS_SINE)
@@ -1871,10 +1891,22 @@ func perfil() -> Dictionary:
 
 
 # ---------------------------------------------------------------- online
-var _online_arranjo := "juntos"    # juntos: vocês dois contra 2 bots; separados: cada um com um bot
+var _online_formato := 2           # pessoas por time: 1 (1x1), 2 (2x2) ou 3 (3x3)
+var _online_arranjo := "juntos"    # juntos: gente no mesmo time; separados: gente em times contra (vaga vira bot)
 var _online_classico := false
 var _codigo := ""
 var _online_teste := ""            # --online=host | --online=entrar:CODIGO (teste automático)
+var _teste_conv := 1               # --convidados=N: no teste o host começa quando N entraram
+var _sala_gente: Array = []        # host: ids dos convidados, na ordem em que entraram
+var _online_lugar := {}            # host: id do convidado -> lugar na mesa
+var _em_jogo := false              # host: a mesa já começou (quem chega depois não entra)
+const APELIDOS := ["Anfitrião", "Forasteiro", "Andarilho", "Peregrino", "Caixeiro", "Tropeiro"]
+
+
+func _online_lug() -> int:
+	return _online_formato * 2
+
+
 func tela_online() -> void:
 	som("clique")
 	if rede:
@@ -1882,6 +1914,9 @@ func tela_online() -> void:
 		rede = null
 	_tipo = "online"
 	_aula = false
+	_em_jogo = false
+	_sala_gente = []
+	_online_lugar = {}
 	p = null
 	lug = 2
 	meu = 0
@@ -1889,20 +1924,35 @@ func tela_online() -> void:
 	_render_vazio()
 	var v := vbox()
 	v.add_child(titulo("Jogar online", 24))
-	v.add_child(texto("Duas pessoas, cada uma no seu aparelho. Quem cria a sala passa o código de 4 números pro outro.", COR_DIM))
+	v.add_child(texto("De 2 a 6 pessoas, cada uma no seu aparelho. Quem cria a sala passa o código de 4 números.", COR_DIM))
 	if not Rede.web(): v.add_child(_linha_stats("fora do navegador: só na mesma rede"))
-	var ha := HBoxContainer.new()
-	ha.alignment = BoxContainer.ALIGNMENT_CENTER
-	ha.add_theme_constant_override("separation", 2)
-	for par in [["juntos", "Nós 2 x 2 bots"], ["separados", "Eu+bot x ele+bot"]]:
-		var k: String = par[0]
-		var b := botao(par[1], "hot" if _online_arranjo == k else "normal", func():
-			_online_arranjo = k
+	var hf := HBoxContainer.new()
+	hf.alignment = BoxContainer.ALIGNMENT_CENTER
+	hf.add_theme_constant_override("separation", 2)
+	for k in [1, 2, 3]:
+		var kk: int = k
+		var b := botao("%dx%d" % [k, k], "hot" if _online_formato == k else "normal", func():
+			_online_formato = kk
 			tela_online())
-		b.add_theme_stylebox_override("normal", _sb_compacto("hot" if _online_arranjo == k else "normal"))
-		ha.add_child(b)
-	v.add_child(ha)
-	v.add_child(_linha_stats("vocês dois no mesmo time" if _online_arranjo == "juntos" else "um contra o outro, cada um com um parceiro bot"))
+		b.add_theme_stylebox_override("normal", _sb_compacto("hot" if _online_formato == k else "normal"))
+		hf.add_child(b)
+	v.add_child(hf)
+	if _online_formato > 1:
+		var ha := HBoxContainer.new()
+		ha.alignment = BoxContainer.ALIGNMENT_CENTER
+		ha.add_theme_constant_override("separation", 2)
+		for par in [["juntos", "Gente no mesmo time"], ["separados", "Times contra"]]:
+			var k: String = par[0]
+			var b := botao(par[1], "hot" if _online_arranjo == k else "normal", func():
+				_online_arranjo = k
+				tela_online())
+			b.add_theme_stylebox_override("normal", _sb_compacto("hot" if _online_arranjo == k else "normal"))
+			ha.add_child(b)
+		v.add_child(ha)
+	var expl := "você contra outra pessoa, sem bots"
+	if _online_formato > 1:
+		expl = ("quem entrar joga do seu lado" if _online_arranjo == "juntos" else "quem entrar vai alternando de time") + "; vaga vira bot"
+	v.add_child(_linha_stats(expl))
 	v.add_child(centro(botao("Por pontos (clássico): " + ("sim" if _online_classico else "não"), "normal", func():
 		_online_classico = not _online_classico
 		tela_online())))
@@ -1928,6 +1978,9 @@ var _sala_aberta := false
 func _criar_sala() -> void:
 	_tipo = "online"
 	_sala_aberta = false
+	_em_jogo = false
+	_sala_gente = []
+	_online_lugar = {}
 	_nova_rede(true, "%04d" % randi_range(0, 9999) if _online_teste == "" else "4242")
 	tela_sala()
 	var rid := rede.get_instance_id()
@@ -1937,15 +1990,31 @@ func _criar_sala() -> void:
 			tela_online())
 
 
-func tela_sala(info := "Esperando o outro jogador...") -> void:
+func tela_sala(info := "") -> void:
+	var tot := _online_lug()
+	var dentro := _sala_gente.size() + 1
 	var v := vbox()
-	v.add_child(titulo("Sua sala", 24))
+	v.add_child(titulo("Sua sala · %dx%d" % [_online_formato, _online_formato], 24))
 	var cod := titulo(_codigo, 48, COR_OURO)
 	v.add_child(cod)
-	v.add_child(texto("Passe esse código pro outro jogador. Ele toca em Entrar numa sala e digita.", COR_OSSO))
-	v.add_child(_linha_stats(info))
+	v.add_child(texto("Passe esse código pra quem vai jogar. Cada um toca em Entrar numa sala e digita.", COR_OSSO))
+	if info == "": info = ("sala aberta, " if _sala_aberta else "") + "esperando gente..."
+	v.add_child(_linha_stats("na sala: %d de %d · %s" % [dentro, tot, info]))
+	if _online_formato > 1 and not _sala_gente.is_empty():
+		var falta := tot - dentro
+		v.add_child(centro(botao("Começar agora" + (" (%d %s)" % [falta, "bot" if falta == 1 else "bots"] if falta > 0 else ""), "hot", _online_mesa)))
 	v.add_child(centro(botao("Cancelar", "normal", tela_online)))
 	abrir(v, "sala", 200)
+
+
+## convidado: esperando o anfitrião começar
+func tela_espera(n: int, tot: int, fmt: int) -> void:
+	var v := vbox()
+	v.add_child(titulo("Sala " + _codigo, 24))
+	v.add_child(texto("Mesa %dx%d. Quando o anfitrião começar, vaga vira bot." % [fmt, fmt], COR_OSSO))
+	v.add_child(_linha_stats("na sala: %d de %d · esperando o anfitrião" % [n, tot]))
+	v.add_child(centro(botao("Sair", "normal", _sair_online)))
+	abrir(v, "espera", 200)
 
 
 func tela_entrar() -> void:
@@ -1995,15 +2064,23 @@ func _on_rede_evento(t: String, info: String) -> void:
 	match t:
 		"aberto":
 			_sala_aberta = true
-			if _mostrado == "sala": tela_sala("sala aberta, esperando o outro jogador...")
+			if _mostrado == "sala": tela_sala()
 		"conectou":
-			if rede.host: _online_mesa()
-			else: rede.enviar({"t": "oi"})
+			if not rede.host: rede.enviar({"t": "oi"})
 		"saiu":
-			if _tipo == "online" and rede:
-				toast("O outro jogador saiu", "a mesa fechou", COR_SANGUE)
-				if _online_teste != "": print("ONLINE SAIU ", "host" if rede.host else "convidado"); get_tree().quit(2)
-				get_tree().create_timer(2.0).timeout.connect(func(): if _tipo == "online": tela_inicio())
+			if _tipo != "online" or rede == null: return
+			if rede.host and not _em_jogo:
+				# saiu alguém da sala antes de começar: só tira da lista
+				_sala_gente.erase(info)
+				_avisar_sala()
+				if _mostrado == "sala": tela_sala()
+				return
+			if rede.host and not _online_lugar.has(info): return
+			toast("Alguém saiu" if rede.host and _online_lugar.size() > 1 else "O outro jogador saiu", "a mesa fechou", COR_SANGUE)
+			if rede.host: rede.enviar({"t": "fechou"})
+			if _online_teste != "": print("ONLINE SAIU ", "host" if rede.host else "convidado"); get_tree().quit(2)
+			_em_jogo = false
+			get_tree().create_timer(2.0).timeout.connect(func(): if _tipo == "online": tela_inicio())
 		"erro":
 			if rede and rede.host and info == "unavailable-id":
 				_criar_sala()   # código já usado: sorteia outro
@@ -2017,13 +2094,43 @@ func _on_rede_evento(t: String, info: String) -> void:
 			tela_online()
 
 
-func _on_rede_msg(m: Dictionary) -> void:
+## host: alguém chegou e disse oi
+func _sala_entrou(id: String) -> void:
+	if _em_jogo or _sala_gente.size() + 1 >= _online_lug() or id in _sala_gente:
+		rede.enviar_para(id, {"t": "cheia"})
+		rede.expulsar(id)
+		return
+	_sala_gente.append(id)
+	_avisar_sala()
+	if _mostrado == "sala": tela_sala()
+	som("moeda", -8)
+	# sala cheia (ou o teste já tem gente bastante): começa sozinho
+	if _sala_gente.size() + 1 >= _online_lug() or (_online_teste != "" and _sala_gente.size() >= _teste_conv):
+		_online_mesa()
+
+
+func _avisar_sala() -> void:
+	if rede and rede.host and not _em_jogo:
+		rede.enviar({"t": "sala", "n": _sala_gente.size() + 1, "tot": _online_lug(), "fmt": _online_formato})
+
+
+func _on_rede_msg(m: Dictionary, de: String) -> void:
 	match m.get("t", ""):
+		"oi":
+			if rede and rede.host: _sala_entrou(de)
 		"pede":
 			# só o host recebe pedidos: valida aplicando, e se valeu repassa pra todos
-			if rede and rede.host and p and _pedido_ok(m.get("c")) and _aplicar(m.c): rede.difundir(m.c)
+			if rede and rede.host and p and _pedido_ok(m.get("c"), de) and _aplicar(m.c): rede.difundir(m.c)
 		"cmd":
 			if rede and not rede.host and typeof(m.get("c")) == TYPE_ARRAY: _aplicar(m.c)
+		"sala":
+			if rede and not rede.host and p == null and typeof(m.get("n")) == TYPE_INT and typeof(m.get("tot")) == TYPE_INT and typeof(m.get("fmt")) == TYPE_INT:
+				tela_espera(m.n, m.tot, m.fmt)
+		"cheia":
+			if rede and not rede.host:
+				toast("Sala cheia", "ou a partida já começou", COR_SANGUE)
+				if _online_teste != "": printerr("ONLINE CHEIA"); get_tree().quit(4)
+				tela_online()
 		"mesa":
 			if rede and not rede.host and _mesa_ok(m.get("cfg")):
 				if m.get("modo", "") in Cartas.MODOS: _set_modo(m.modo)
@@ -2032,54 +2139,77 @@ func _on_rede_msg(m: Dictionary) -> void:
 				_mostrado = ""
 				p = null
 				comecar_duelo()
-		"tchau":
-			_on_rede_evento("saiu", "")
+		"tchau", "fechou":
+			if rede and (not rede.host or _online_lugar.has(de)): _on_rede_evento("saiu", de)
 
 
 func _mesa_ok(c) -> bool:
 	if typeof(c) != TYPE_DICTIONARY: return false
-	if not c.get("lug") in [2, 4] or typeof(c.get("quem")) != TYPE_ARRAY or c.quem.size() != c.lug: return false
+	if not c.get("lug") in [2, 4, 6] or typeof(c.get("quem")) != TYPE_ARRAY or c.quem.size() != c.lug: return false
 	if typeof(c.get("meu")) != TYPE_INT or c.meu < 0 or c.meu >= c.lug: return false
 	if typeof(c.get("moedas")) != TYPE_DICTIONARY: return false
 	for q in c.quem:
 		if typeof(q) != TYPE_DICTIONARY or not q.get("tipo") in ["eu", "bot", "gente"] or typeof(q.get("char")) != TYPE_INT or q.char >= Rivais.LISTA.size(): return false
+		if typeof(q.get("nome")) != TYPE_STRING: return false
 	return true
 
 
-## host: o convidado só pode mandar jogadas do próprio lugar (nada de jogar pelos bots ou pelo host)
-func _pedido_ok(c) -> bool:
+## host: cada convidado só pode mandar jogadas do próprio lugar (nada de jogar pelos bots, pelo host ou pelos outros)
+func _pedido_ok(c, de: String) -> bool:
 	if typeof(c) != TYPE_ARRAY or c.size() < 2: return false
 	if not c[0] in ["acao", "pronto", "comprar", "coringa", "beber", "onze", "sinal"]: return false
 	if typeof(c[1]) != TYPE_INT or c[1] < 0 or c[1] >= quem_e.size(): return false
-	return quem_e[c[1]].tipo == "gente"
+	return _online_lugar.get(de, -1) == c[1] and quem_e[c[1]].tipo == "gente"
 
 
-## host: sorteia os bots e a semente, manda a mesa pro convidado e começa
+## lugares de quem é gente (o host primeiro, depois os convidados na ordem em que entraram)
+static func lugares_gente(lugares: int, pessoas: int, juntos: bool) -> Array:
+	var ordem: Array = []
+	if juntos:
+		for x in range(0, lugares, 2): ordem.append(x)    # time A primeiro
+		for x in range(1, lugares, 2): ordem.append(x)
+	else:
+		for x in lugares: ordem.append(x)                 # alterna os times
+	return ordem.slice(0, pessoas)
+
+
+## host: sorteia os bots e a semente, manda a mesa pra cada convidado (cada um vê o próprio lugar) e começa
 func _online_mesa() -> void:
+	if rede == null or not rede.host: return
+	_sala_gente = _sala_gente.filter(func(x): return x in rede.outros())
+	if _sala_gente.is_empty(): return
+	var n := _online_lug()
+	var gente := lugares_gente(n, _sala_gente.size() + 1, _online_arranjo == "juntos" or _online_formato == 1)
 	var chars := [0, 1, 2, 3]
 	chars.shuffle()
-	var conv := 2 if _online_arranjo == "juntos" else 1
 	var q: Array = []
 	var bot_k := 0
-	for x in 4:
-		if x == 0: q.append({"tipo": "eu", "char": -1, "nome": "Você"})
-		elif x == conv: q.append({"tipo": "gente", "char": -1, "nome": "Forasteiro"})
+	for x in n:
+		var gi := gente.find(x)
+		if gi >= 0: q.append({"tipo": "gente", "char": -1, "nome": APELIDOS[gi]})
 		else:
-			var c: int = chars[bot_k]
+			var c: int = chars[bot_k % chars.size()]
 			bot_k += 1
 			q.append({"tipo": "bot", "char": c, "nome": Rivais.LISTA[c].nome})
 	var sem := randi_range(1, 999999)
-	var base := {"lug": 4, "moedas": {"A": 200, "B": 200}, "classico": _online_classico, "copos": 3 if bandeja_curta else 6, "semente": sem}
-	var qc: Array = q.duplicate(true)
-	qc[0] = {"tipo": "gente", "char": -1, "nome": "Anfitrião"}
-	qc[conv] = {"tipo": "eu", "char": -1, "nome": "Você"}
-	var cfg_conv := base.duplicate(true)
-	cfg_conv["quem"] = qc
-	cfg_conv["meu"] = conv
-	rede.enviar({"t": "mesa", "cfg": cfg_conv, "modo": modo})
+	var base := {"lug": n, "moedas": {"A": 200, "B": 200}, "classico": _online_classico, "copos": 3 if bandeja_curta else 6, "semente": sem}
+	_online_lugar = {}
+	for k in _sala_gente.size():
+		var id: String = _sala_gente[k]
+		var st: int = gente[k + 1]
+		_online_lugar[id] = st
+		var qc: Array = q.duplicate(true)
+		qc[st] = {"tipo": "eu", "char": -1, "nome": "Você"}
+		var cfg_c := base.duplicate(true)
+		cfg_c["quem"] = qc
+		cfg_c["meu"] = st
+		rede.enviar_para(id, {"t": "mesa", "cfg": cfg_c, "modo": modo})
+	var qh: Array = q.duplicate(true)
+	qh[0] = {"tipo": "eu", "char": -1, "nome": "Você"}
 	cfg_mesa = base.duplicate(true)
-	cfg_mesa["quem"] = q
+	cfg_mesa["quem"] = qh
 	cfg_mesa["meu"] = 0
+	_em_jogo = true
 	_tipo = "online"
 	_mostrado = ""
 	p = null
@@ -2096,6 +2226,7 @@ func _sair_online() -> void:
 		var r := rede
 		rede = null
 		get_tree().create_timer(.3).timeout.connect(r.fechar)
+	_em_jogo = false
 	tela_inicio()
 
 
@@ -2252,7 +2383,7 @@ func tela_onze() -> void:
 	var esp := p.especial()
 	var v := vbox()
 	v.add_child(titulo("Mão de %s" % ("dez" if esp.lim == 10 else "onze"), 24, COR_OURO))
-	v.add_child(texto(("Vocês estão" if lug == 4 else "Você está") + " a um passo. Jogar vale %d pontos (sem truco); correr dá %d pro outro time." % [esp.vale, esp.corre], COR_OSSO))
+	v.add_child(texto(("Vocês estão" if lug >= 4 else "Você está") + " a um passo. Jogar vale %d pontos (sem truco); correr dá %d pro outro time." % [esp.vale, esp.corre], COR_OSSO))
 	for x in lug:
 		if x != meu and Partida.tm(x) == t_eu():
 			v.add_child(_linha_stats("cartas de " + curto_s(x)))
@@ -2349,7 +2480,7 @@ func _time_tem_gente(t: String) -> bool:
 
 ## o rival "da casa" do lado de lá (pras frases de mão, tique, clima)
 func rival_frente() -> int:
-	for r in [1, 3, 2]:
+	for r in ([1, 5, 3, 2, 4] if lug == 6 else [1, 3, 2]):
 		if r < lug and eh_bot(lugar(r)) and Partida.tm(lugar(r)) != t_eu(): return lugar(r)
 	return lugar(1)
 
@@ -2439,7 +2570,7 @@ func _on_mudou() -> void:
 							var a := Bot.agir(p, meu, Bot.PERFIL_PADRAO)
 							if a.size() == 2: _cmd(["acao", meu, a[0], a[1]]))
 				return
-			if lug == 4 and _sinal_bots != p.mao_no and not p.h.get("ferro", false):
+			if lug >= 4 and _sinal_bots != p.mao_no and not p.h.get("ferro", false):
 				_sinal_bots = p.mao_no
 				get_tree().create_timer(.9 if not _rapido else .05).timeout.connect(_sinais_dos_bots.bind(p.mao_no))
 			var q := p.quem()
@@ -2658,7 +2789,7 @@ func _render_vira() -> void:
 		lv.size = Vector2(40, 14)
 		vira_spr.add_child(lv)
 	# na dupla a parede da direita tem gente: a vira desce pro canto da mão
-	vira_spr.position = Vector2(196, vis_h() - 40) if lug == 4 else Vector2(192, 74)
+	vira_spr.position = Vector2(196, vis_h() - 40) if lug >= 4 else Vector2(192, 74)
 	if vira_spr.visible and vira_spr.get_meta("id", -1) == vr.id: return
 	vira_spr.set_meta("id", vr.id)
 	vira_spr.visible = true
@@ -2676,7 +2807,7 @@ func _render_vira() -> void:
 func _render_vazio() -> void:
 	if vira_spr: vira_spr.visible = false
 	for c in mesa_cartas.get_children(): c.queue_free()
-	for r in [1, 2, 3]:
+	for r in RS:
 		for c in backs_r[r].get_children(): c.queue_free()
 		backs_r[r].set_meta("k", "")
 	_mao_ids = {}
@@ -2727,7 +2858,7 @@ func _render() -> void:
 	var h := p.h
 	lb_info.text = "%s · mão %d" % [_info_topo(), p.mao_no]
 	_placas()
-	for r in [1, 2, 3]:
+	for r in RS:
 		if r >= lug or not retr[r].visible: continue
 		var s := lugar(r)
 		var hm := humor(s)
@@ -2735,8 +2866,8 @@ func _render() -> void:
 		if id + "_" + hm != chave_r[r]:
 			var sp: Sprite2D = retr[r]
 			var tw := sp.create_tween()
-			tw.tween_property(sp, "scale", Vector2(1.03, .97), .06)
-			tw.tween_property(sp, "scale", Vector2.ONE, .08)
+			tw.tween_property(sp, "scale", Vector2(1.03, .97) * esc_r, .06)
+			tw.tween_property(sp, "scale", Vector2(esc_r, esc_r), .08)
 			_rosto_r(r, id, hm)
 	_hum = humor(lugar(1))
 	_render_vira()
@@ -2779,8 +2910,8 @@ func _placas() -> void:
 		placa_rival.position = Vector2(3, 15)
 		lb_rival.text = "ELES"
 		lb_eu_nome.text = "NÓS"
-	lb_rival_mao.visible = tem and Partida.tm(p.h.mao) == t_eles() and (lug == 4 or p.h.mao == lugar(1))
-	lb_eu_mao.visible = tem and Partida.tm(p.h.mao) == t_eu() and (lug == 4 or p.h.mao == meu)
+	lb_rival_mao.visible = tem and Partida.tm(p.h.mao) == t_eles() and (lug >= 4 or p.h.mao == lugar(1))
+	lb_eu_mao.visible = tem and Partida.tm(p.h.mao) == t_eu() and (lug >= 4 or p.h.mao == meu)
 	for l in [lb_rival_moedas, lb_eu_moedas]:
 		l.get_parent().get_child(0).visible = not cl
 	if p:
@@ -2791,24 +2922,33 @@ func _placas() -> void:
 		if cl:
 			lb_rival_moedas.text = "%d/%d" % [ve, p.meta]
 			lb_eu_moedas.text = "%d/%d" % [vn, p.meta]
-	for r in [1, 2, 3]:
+	for r in RS:
 		var l: Label = nome_r[r]
-		l.visible = lug == 4 and p != null
+		l.visible = lug >= 4 and r < lug and p != null
 		if not l.visible: continue
 		var st := lugar(r)
 		l.text = curto_s(st).to_upper() + (" · MÃO" if tem and p.h.mao == st else "")
+		# no trio não cabe a fileira de copos de cada um: a chance vai junto do nome
+		if lug == 6 and not cl and p.copos.size() == p.n: l.text += " 1/%d" % p.copos_rest(st)
 		l.add_theme_color_override("font_color", COR_OURO if Partida.tm(st) == t_eu() else COR_OSSO)
-		l.position = base_r[r] + Vector2(-4, 47 if r != 2 else 44)
+		if lug == 6:
+			# trio: três alturas fixas (longe, meio, perto), acima de onde a faixa de dicas pode chegar
+			l.size.x = maxf(40, l.get_minimum_size().x + 2)
+			l.position = Vector2(base_r[r].x + 26 - l.size.x / 2, [0, 86, 74, 62, 74, 86][r])
+		else:
+			l.size.x = 80
+			l.position = base_r[r] + Vector2(-4, 47 if r != 2 else 44)
 		l.position.x = clampf(l.position.x, 0, W - l.size.x)   # nome inteiro na tela
-		l.position.y = mini(int(l.position.y), int(lb_efeitos.position.y) - 13) if lb_efeitos.visible and r != 2 else l.position.y
+		var baixo: bool = r in [1, 3] and lug == 4
+		l.position.y = mini(int(l.position.y), int(lb_efeitos.position.y) - 13) if lb_efeitos.visible and baixo else l.position.y
 	_fileiras()
 
 
 ## fileira de copos de cada um dos outros: embaixo da placa (duelo) ou do nome (dupla)
 func _fileiras() -> void:
-	for r in [1, 2, 3]:
+	for r in RS:
 		var fr: Node2D = fileira_r[r]
-		fr.visible = p != null and not p.classico and r < lug and p.copos.size() == p.n
+		fr.visible = p != null and not p.classico and r < lug and lug <= 4 and p.copos.size() == p.n
 		if not fr.visible: continue
 		var st := lugar(r)
 		var fl: Array = p.copos[st]
@@ -2890,6 +3030,7 @@ func _slot_pos(ti: int, s: int) -> Vector2:
 	var y: int = SLOT_Y_EU if Partida.tm(s) == t_eu() else SLOT_Y_RIVAL
 	var dx := 0
 	if lug == 4: dx = [7, 7, -7, -7][rel(s)]   # na dupla as duas cartas do time se sobrepõem na vaza
+	elif lug == 6: dx = [9, 9, 0, 0, -9, -9][rel(s)]   # no trio, três por time em leque
 	return Vector2(SLOT_X[ti] + dx, y)
 
 
@@ -2897,6 +3038,7 @@ func _slot_pos(ti: int, s: int) -> Vector2:
 func _origem(s: int) -> Vector2:
 	if s == meu: return Vector2(108, 380)
 	if lug == 2: return Vector2(108, 100)
+	if lug == 6: return base_r[rel(s)] + Vector2(26, 44)
 	return [Vector2(108, 380), Vector2(182, 98), Vector2(108, 88), Vector2(34, 98)][rel(s)]
 
 
@@ -2924,7 +3066,7 @@ func _render_mesa() -> void:
 		sp.texture = tex_carta(c)
 		sp.centered = true
 		var alvo := _slot_pos(ti, s) + Vector2(20, 30)
-		alvo += Vector2([-1, 1, 0, -1, 1, 0][(ti * 2 + s) % 6], [0, 1, -1, 1, 0, -1][(ti * 2 + s) % 6] + (2 if lug == 4 and rel(s) >= 2 else 0))
+		alvo += Vector2([-1, 1, 0, -1, 1, 0][(ti * 2 + s) % 6], [0, 1, -1, 1, 0, -1][(ti * 2 + s) % 6] + (2 * int(rel(s) / 2) if lug >= 4 else 0))
 		mesa_cartas.add_child(sp)
 		if c.get("cor", false):
 			var mk := Sprite2D.new()
@@ -3223,7 +3365,7 @@ func _render_acoes() -> void:
 	if _rapido: return
 	var op := p.opcoes(meu)
 	# a dupla pode fazer um sinal pro parceiro, uma vez por mão, na sua vez
-	if lug == 4 and p.fase == "jogo" and not p.h.ended and not p.h.get("ferro", false) and not p.h.get("sinais", {}).has(meu) and not op.is_empty() and not _aula:
+	if lug >= 4 and p.fase == "jogo" and not p.h.ended and not p.h.get("ferro", false) and not p.h.get("sinais", {}).has(meu) and not op.is_empty() and not _aula:
 		op = op.duplicate()
 		op.append("sinal")
 	for a in op:
@@ -3375,7 +3517,7 @@ func _set_efeitos(ef: Array) -> void:
 	lb_efeitos.size = Vector2.ZERO
 	lb_efeitos.reset_size()
 	lb_efeitos.position = Vector2(int((W - lb_efeitos.size.x) / 2), 124 - int(lb_efeitos.size.y))
-	if p and lug == 4: _placas()   # os nomes dos lados sobem se a faixa ficar alta
+	if p and lug >= 4: _placas()   # os nomes dos lados sobem se a faixa ficar alta
 
 
 # ---------------------------------------------------------------- efeitos
@@ -3391,7 +3533,7 @@ func balao(s: int, txt: String, grande := false) -> void:
 	# na dupla os balões dos lados dividem a largura: fala comprida quebra em duas linhas
 	b.autowrap_mode = TextServer.AUTOWRAP_OFF
 	b.custom_minimum_size.x = 0
-	if lug == 4 and r != 0 and F_TXT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(16)).x > 92:
+	if lug >= 4 and r != 0 and F_TXT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(16)).x > 92:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.custom_minimum_size.x = 92
 	b.size = Vector2.ZERO
@@ -3401,6 +3543,12 @@ func balao(s: int, txt: String, grande := false) -> void:
 	var a_direita := r == 0
 	if r == 0: b.position = Vector2(W - int(b.size.x) - 4, vis_h() - 136)
 	elif lug == 2: b.position = Vector2(mini(W - int(b.size.x) - 2, 140), y_rival)
+	elif lug == 6:
+		# trio: o balão nasce em cima da cabeça de quem fala, rabo apontando pra ela
+		var cx: float = base_r[r].x + 26
+		a_direita = cx > 120
+		var bx: float = (cx - b.size.x + 7) if a_direita else (cx - 6)
+		b.position = Vector2(clampf(bx, 2, W - b.size.x - 2), maxf(14, base_r[r].y + 2 - b.size.y))
 	elif r == 2: b.position = Vector2(mini(W - int(b.size.x) - 2, 124), 20)
 	elif r == 1:
 		b.position = Vector2(W - int(b.size.x) - 2, 44)
@@ -3938,7 +4086,7 @@ func _morte(seat: int) -> void:
 		tw.tween_callback(func():
 			tremer(4.0)
 			som("truco", -6, .6)
-			_poeira(Vector2(base_r[rr].x + 36, 118)))
+			_poeira(Vector2(base_r[rr].x + 36 * esc_r, 118)))
 		var parceiro := Partida.tm(seat) == t_eu()
 		toast(nome_s(seat) + " caiu", "seu parceiro bebeu o veneno" if parceiro else "a bandeja venceu", Color("6aff3a"))
 	else:
@@ -3977,7 +4125,7 @@ func fim_duelo() -> void:
 		pa.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 		v.add_child(centro(pa))
 		var tit := ""
-		if lug == 4: tit = "Vocês perderam" if perdeu else "Vocês venceram"
+		if lug >= 4: tit = "Vocês perderam" if perdeu else "Vocês venceram"
 		elif p.classico or o.why == "pontos": tit = "Você perdeu" if perdeu else "Você venceu"
 		else: tit = "Você perdeu" if perdeu else nome_s(fr) + " está fora"
 		v.add_child(titulo(tit, 24, COR_SANGUE if perdeu else COR_OURO))
@@ -3988,7 +4136,7 @@ func fim_duelo() -> void:
 				if quem_bebeu == meu: motivo = "O veneno estava no seu copo."
 				elif quem_bebeu >= 0: motivo = "%s bebeu o copo errado." % nome_s(quem_bebeu)
 			"pontos": motivo = "Placar: %d a %d." % [p.pontos[t_eu()], p.pontos[t_eles()]]
-			_: motivo = ("Suas moedas acabaram." if lug == 2 else "As moedas da dupla acabaram.") if perdeu else "Ficaram sem moedas."
+			_: motivo = ("Suas moedas acabaram." if lug == 2 else ("As moedas da dupla acabaram." if lug == 4 else "As moedas do time acabaram.")) if perdeu else "Ficaram sem moedas."
 		v.add_child(texto(motivo + (" Fora da campanha." if _tipo != "online" else ""), COR_DIM))
 		v.add_child(_linha_stats(stats))
 		var hb := HBoxContainer.new()

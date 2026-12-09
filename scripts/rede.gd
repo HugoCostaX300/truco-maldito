@@ -1,6 +1,6 @@
 class_name Rede
 extends Node
-## Online de dois jogadores (até 4 lugares, o resto bots). O host manda na mesa: roda os bots e
+## Online de 2 a 6 pessoas (1x1, 2x2 ou 3x3; lugar vazio vira bot). O host manda na mesa: roda os bots e
 ## o relógio, valida cada pedido do convidado e repassa os comandos aceitos. Todo mundo aplica
 ## os mesmos comandos na mesma ordem (lockstep), então ninguém precisa mandar o estado inteiro.
 ##
@@ -8,16 +8,17 @@ extends Node
 ## que serve pro teste automático e pra rede local.
 
 signal evento(tipo: String, info: String)   # aberto, conectou, saiu, erro
-signal mensagem(msg: Dictionary)
+signal mensagem(msg: Dictionary, de: String)   # de: id de quem mandou
 
 const PREFIXO := "truco-maldito-g1-"
 const PORTA := 27615
+const MAX_CONVIDADOS := 5
 
 var host := false
 var codigo := ""
 var _web := false
 var _enet: ENetMultiplayerPeer
-var _outros: Array = []      # ids de quem está conectado (string no PeerJS, int no ENet)
+var _outros: Array = []      # ids (texto) de quem está conectado
 
 
 static func web() -> bool:
@@ -39,16 +40,16 @@ func _ready() -> void:
 	else:
 		_enet = ENetMultiplayerPeer.new()
 		var err: int
-		if host: err = _enet.create_server(PORTA, 1)
+		if host: err = _enet.create_server(PORTA, MAX_CONVIDADOS)
 		else: err = _enet.create_client(OS.get_environment("TRUCO_IP") if OS.has_environment("TRUCO_IP") else "127.0.0.1", PORTA)
 		if err != OK:
 			_avisar.call_deferred("erro", "porta %d ocupada" % PORTA if host else "não achei a sala")
 			return
 		_enet.peer_connected.connect(func(id: int):
-			_outros.append(id)
+			_outros.append(str(id))
 			evento.emit("conectou", str(id)))
 		_enet.peer_disconnected.connect(func(id: int):
-			_outros.erase(id)
+			_outros.erase(str(id))
 			evento.emit("saiu", str(id)))
 		if host: _avisar.call_deferred("aberto", codigo)
 
@@ -67,7 +68,7 @@ func _process(_dt: float) -> void:
 			var e = JSON.parse_string(str(item))
 			if typeof(e) != TYPE_DICTIONARY: continue
 			match e.get("ev", ""):
-				"dados": _receber(str(e.get("d", "")))
+				"dados": _receber(str(e.get("d", "")), str(e.get("x", "")))
 				"conectou":
 					_outros.append(str(e.get("x", "")))
 					evento.emit("conectou", str(e.get("x", "")))
@@ -78,23 +79,31 @@ func _process(_dt: float) -> void:
 	elif _enet:
 		_enet.poll()
 		while _enet and _enet.get_available_packet_count() > 0:
-			_receber(_enet.get_packet().get_string_from_utf8())
+			var de := str(_enet.get_packet_peer())
+			_receber(_enet.get_packet().get_string_from_utf8(), de)
 
 
-func _receber(txt: String) -> void:
+func _receber(txt: String, de: String) -> void:
 	# só dados simples: nada que construa objeto ou carregue recurso vindo do outro lado
 	for proibido in ["Object(", "Resource(", "ExtResource", "SubResource", "Callable(", "Signal("]:
 		if txt.contains(proibido): return
 	var m = str_to_var(txt)
-	if typeof(m) == TYPE_DICTIONARY: mensagem.emit(m)
+	if typeof(m) == TYPE_DICTIONARY: mensagem.emit(m, de)
 
 
 func enviar(msg: Dictionary) -> void:
+	enviar_para("*", msg)
+
+
+## host: manda só pra um convidado ("*" = todos)
+func enviar_para(para: String, msg: Dictionary) -> void:
 	var txt := var_to_str(msg)
 	if _web:
-		JavaScriptBridge.eval("TM.enviar('*', %s)" % JSON.stringify(txt), true)
+		JavaScriptBridge.eval("TM.enviar(%s, %s)" % [JSON.stringify(para), JSON.stringify(txt)], true)
 	elif _enet and _enet.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		_enet.set_target_peer(MultiplayerPeer.TARGET_PEER_BROADCAST if host else MultiplayerPeer.TARGET_PEER_SERVER)
+		var alvo := MultiplayerPeer.TARGET_PEER_SERVER
+		if host: alvo = MultiplayerPeer.TARGET_PEER_BROADCAST if para == "*" else int(para)
+		_enet.set_target_peer(alvo)
 		_enet.set_transfer_mode(MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 		_enet.put_packet(txt.to_utf8_buffer())
 
@@ -111,6 +120,16 @@ func difundir(c: Array) -> void:
 
 func conectado() -> bool:
 	return not _outros.is_empty()
+
+
+func outros() -> Array:
+	return _outros.duplicate()
+
+
+## host: derruba um convidado (sala cheia ou partida já começou)
+func expulsar(id: String) -> void:
+	if _web: JavaScriptBridge.eval("TM.expulsar(%s)" % JSON.stringify(id), true)
+	elif _enet and host: _enet.disconnect_peer(int(id))
 
 
 func fechar() -> void:
@@ -150,7 +169,7 @@ window.TM = window.TM || {
   },
   ligar: function (c) {
     c.on('open', function () { TM.conns[c.peer] = c; TM.ev('conectou', c.peer); });
-    c.on('data', function (d) { TM.fila.push(JSON.stringify({ev: 'dados', d: d})); });
+    c.on('data', function (d) { TM.fila.push(JSON.stringify({ev: 'dados', d: d, x: c.peer})); });
     c.on('close', function () { delete TM.conns[c.peer]; TM.ev('saiu', c.peer); });
     c.on('error', function () {});
   },
@@ -175,6 +194,7 @@ window.TM = window.TM || {
     if (para === '*') { for (var k in TM.conns) TM.conns[k].send(d); }
     else if (TM.conns[para]) TM.conns[para].send(d);
   },
+  expulsar: function (id) { var c = TM.conns[id]; if (c) { delete TM.conns[id]; setTimeout(function () { try { c.close(); } catch (e) {} }, 400); } },
   puxar: function () { var f = TM.fila; TM.fila = []; return JSON.stringify(f); },
   fechar: function () { try { if (TM.peer) TM.peer.destroy(); } catch (e) {} TM.peer = null; TM.conns = {}; TM.fila = []; }
 };
