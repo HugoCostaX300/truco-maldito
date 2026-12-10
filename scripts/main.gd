@@ -299,7 +299,14 @@ func _ready() -> void:
 		var st := 1 if _teste_tela == "copos2" else 0
 		p.fase = "copo"
 		p.copos[st][2].bebido = true
-		p.castigo = {"seat": st, "team": p.tm(st), "copo": -1, "veneno": false}
+		p.castigo = {"seat": st, "team": p.tm(st), "copo": -1, "veneno": false, "restam": 1, "nivel": 2, "derramou": 0, "pagou": 0, "gritou": false, "goles": 0}
+		if _teste_tela == "copos3":
+			# vale quatro, você gritou e perdeu: 2 copos pro chão e bebe 2
+			p.castigo.nivel = 4
+			p.castigo.restam = 2
+			p.castigo.gritou = true
+			p.copos[st][2].bebido = false
+			p.castigo.derramou = p._derramar(st, 2)
 		tela_copos()
 	elif _teste_tela.begins_with("fim"):
 		tutorial_visto = true
@@ -1409,8 +1416,8 @@ func tela_tutorial() -> void:
 	v.add_child(titulo("Como se joga", 24))
 	for linha in [
 		["cartas/1_espadas.png", "Três cartas por mão. Quem leva duas vazas ganha a aposta."],
-		["ui/pilha_4.png", "Truco sobe a aposta. Perdeu mão trucada, bebe um copo."],
-		["cenario/copo_veneno.png", "Cada um tem seus 6 copos, 1 é veneno. Bebeu, saiu do jogo."],
+		["ui/pilha_4.png", "Truco sobe a aposta. Perdeu mão trucada, bebe. Grito maior derrama copo limpo antes."],
+		["cenario/copo_veneno.png", "Cada um tem 6 copos, 1 é veneno. Dá pra pagar a conta pra não beber."],
 		["ui/hab_espiar.png", "Antes de cada mão, a loja vende um truque sujo."],
 	]:
 		var hb := HBoxContainer.new()
@@ -1530,8 +1537,9 @@ func _aplicar(c: Array) -> bool:
 		"comprar": ok = p.comprar(c[1], c[2], c[3])
 		"coringa": ok = p.declarar_coringa(c[1], c[2], c[3])
 		"beber": ok = p.beber(c[1], c[2])
+		"conta": ok = p.pagar_conta(c[1])
 		"continuar":
-			if p.fase in ["resultado", "bebeu"]:
+			if p.fase in ["resultado", "bebeu", "pagou"]:
 				p.continuar()
 				ok = true
 		"onze": ok = p.decidir_onze(c[1], c[2])
@@ -1726,7 +1734,7 @@ func _aula_calc() -> void:
 					ps = "truco" if h.truco.val == 1 else "carta2"
 			elif not p.pode(0):
 				ps = "pensando" if (h.truco.pend != null or h.env.pend) else "vez_dele"
-		"resultado", "copo", "bebeu": ps = "resultado"
+		"resultado", "copo", "bebeu", "pagou": ps = "resultado"
 	_aula_passo = ps
 
 
@@ -2157,7 +2165,7 @@ func _mesa_ok(c) -> bool:
 ## host: cada convidado só pode mandar jogadas do próprio lugar (nada de jogar pelos bots, pelo host ou pelos outros)
 func _pedido_ok(c, de: String) -> bool:
 	if typeof(c) != TYPE_ARRAY or c.size() < 2: return false
-	if not c[0] in ["acao", "pronto", "comprar", "coringa", "beber", "onze", "sinal"]: return false
+	if not c[0] in ["acao", "pronto", "comprar", "coringa", "beber", "conta", "onze", "sinal"]: return false
 	if typeof(c[1]) != TYPE_INT or c[1] < 0 or c[1] >= quem_e.size(): return false
 	return _online_lugar.get(de, -1) == c[1] and quem_e[c[1]].tipo == "gente"
 
@@ -2595,6 +2603,17 @@ func _on_mudou() -> void:
 					if _gen == g and p and p.fase == "resultado": _cmd(["continuar"]))
 		"copo":
 			tela_copos()
+		"pagou":
+			# pagou a conta e não bebe mais nada nesta mão
+			if _mostrado == "copos": fechar()
+			abafar_musica(false)
+			_coracao.stop()
+			som("moeda", -4)
+			var pg: Dictionary = p.castigo
+			toast(("Você pagou a conta" if pg.seat == meu else curto_s(pg.seat) + " pagou a conta"), "não bebe nesta mão", COR_OURO)
+			if manda:
+				get_tree().create_timer(1.8 if not _rapido else .3).timeout.connect(func():
+					if _gen == g and p and p.fase == "pagou": _cmd(["continuar"]))
 		"bebeu":
 			_revelar_copo()
 			get_tree().create_timer(2.2).timeout.connect(abafar_musica.bind(false))
@@ -2875,7 +2894,7 @@ func _render() -> void:
 	var m: Dictionary = p.marcas.get(meu, {})
 	var fm: Array = p.copos[meu]
 	for i in 6:
-		copos_spr[i].visible = i < fm.size() and not p.classico
+		copos_spr[i].visible = i < fm.size() and not p.classico and not fm[i].get("derramado", false)
 		if i >= fm.size(): continue
 		var c: Dictionary = fm[i]
 		copos_spr[i].texture = T("cenario/copo_%s.png" % ("vazio" if c.bebido and not c.veneno else ("veneno" if c.bebido else "cheio")))
@@ -2954,7 +2973,7 @@ func _fileiras() -> void:
 		var fl: Array = p.copos[st]
 		for i in 6:
 			var cs: Sprite2D = fr.get_child(i)
-			cs.visible = i < fl.size()
+			cs.visible = i < fl.size() and not fl[i].get("derramado", false)   # copo derramado sai da mesa
 			if not cs.visible: continue
 			var c: Dictionary = fl[i]
 			cs.texture = T("cenario/copo_mini_%s.png" % ("veneno" if c.bebido and c.veneno else ("vazio" if c.bebido else "cheio")))
@@ -3937,7 +3956,14 @@ func tela_copos() -> void:
 	if frase != "": v.add_child(texto(("%s: “%s”" % [curto_s(quem_fala), frase]) if eu else "“%s”" % frase, COR_OURO))
 	var parceiro: bool = not eu and Partida.tm(c.seat) == t_eu()
 	var txt_perdeu := "Você perdeu a mão trucada." if eu else nome_s(c.seat) + (" aceitou o truco e a dupla perdeu." if parceiro else " perdeu a mão trucada.")
-	v.add_child(texto(txt_perdeu + " Chance de veneno: 1 em %d." % p.copos_rest(c.seat), COR_DIM))
+	if c.get("gritou", false): txt_perdeu = ("Você gritou e perdeu: bebe 2." if eu else curto_s(c.seat) + " gritou e perdeu: bebe 2.")
+	var linhas: Array = [txt_perdeu]
+	if c.get("derramou", 0) > 0:
+		linhas.append("%s: %s pro chão." % [p.tn(c.nivel).trim_suffix("!"), "1 copo limpo foi" if c.derramou == 1 else "%d copos limpos foram" % c.derramou])
+	if c.get("restam", 1) > 1 and (c.get("goles", 0) > 0 or c.get("pagou", 0) > 0 or not c.get("gritou", false)): linhas.append("Faltam %d copos." % c.restam)
+	elif c.get("goles", 0) > 0 and c.copo < 0: linhas.append("Segundo copo.")
+	linhas.append("Chance de veneno: 1 em %d." % p.copos_rest(c.seat))
+	v.add_child(texto(" ".join(linhas), COR_DIM))
 	if eh_gente(c.seat) and not eu: v.add_child(_linha_stats("escolhendo o copo..."))
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3952,6 +3978,8 @@ func tela_copos() -> void:
 		var b := TextureButton.new()
 		b.texture_normal = T("cenario/copo_%s_g.png" % ("vazio" if cp.bebido and not cp.veneno else ("veneno" if cp.bebido else "cheio")))
 		b.disabled = cp.bebido or not eu
+		var no_chao: bool = cp.get("derramado", false)
+		if no_chao: b.modulate = Color(1, 1, 1, .35)
 		b.name = "copo%d" % i
 		b.pivot_offset = Vector2(15, 42)
 		var idx := i
@@ -3962,11 +3990,21 @@ func tela_copos() -> void:
 		b.mouse_entered.connect(func(): if not b.disabled: create_tween().tween_property(b, "rotation_degrees", -6.0, .1))
 		b.mouse_exited.connect(func(): create_tween().tween_property(b, "rotation_degrees", 0.0, .1))
 		vb.add_child(b)
-		var mk := label("veneno" if m.get(i, null) == true else ("limpo" if m.get(i, null) == false else ""), F_ROT, 8, Color("6aff3a") if m.get(i, null) == true else COR_OSSO)
+		var mk := label("chão" if no_chao else ("veneno" if m.get(i, null) == true else ("limpo" if m.get(i, null) == false else "")), F_ROT, 8, Color("6aff3a") if m.get(i, null) == true else (COR_DIM if no_chao else COR_OSSO))
 		mk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(mk)
 		hb.add_child(vb)
 	v.add_child(hb)
+	# pagar a conta: moedas no lugar do gole
+	if eu and p.fase == "copo" and c.copo < 0 and c.get("restam", 1) > 0:
+		var pr := p.preco_conta(meu)
+		if p.pode_pagar_conta(meu):
+			var bp := botao("Pagar a conta · %d moedas" % pr, "normal", func():
+				if p and p.pode_pagar_conta(meu): _cmd(["conta", meu]))
+			bp.name = "pagar"
+			v.add_child(centro(bp))
+		else:
+			v.add_child(_linha_stats("a conta custa %d moedas: não dá" % pr))
 	var rev := label("", F_TIT, 24, COR_OSSO)
 	rev.name = "rev"
 	rev.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3978,7 +4016,10 @@ func tela_copos() -> void:
 		_coracao.pitch_scale = 1.0 + (6 - p.copos_rest(c.seat)) * .09
 		_coracao.play()
 	if _auto and eu:
-		get_tree().create_timer(.3 if _rapido else 1.6).timeout.connect(func(): if p and p.fase == "copo": _cmd(["beber", meu, Bot.copo(p, meu)]))
+		get_tree().create_timer(.3 if _rapido else 1.6).timeout.connect(func():
+			if p and p.fase == "copo" and p.castigo.copo < 0:
+				if Bot.paga_conta(p, meu, Bot.PERFIL_PADRAO): _cmd(["conta", meu])
+				else: _cmd(["beber", meu, Bot.copo(p, meu)]))
 	elif eh_bot(c.seat):
 		_rival_hesita()
 
@@ -3986,6 +4027,12 @@ func tela_copos() -> void:
 ## o rival passa a mão por cima de uns copos antes de escolher
 func _rival_hesita() -> void:
 	var quem: int = p.castigo.seat
+	# bot com moeda sobrando paga a conta em vez de beber (só quem manda na mesa decide)
+	if not _aula and (rede == null or rede.host) and Bot.paga_conta(p, quem, perfil_s(quem)):
+		var mao := p.mao_no
+		await get_tree().create_timer(.9 if not _rapido else .1).timeout
+		if p and p.mao_no == mao and p.fase == "copo" and p.castigo.seat == quem: _cmd(["conta", quem])
+		return
 	var escolha: int = Bot.copo(p, quem) if not _aula else 0
 	if _rapido:
 		await get_tree().create_timer(.3).timeout
@@ -4049,6 +4096,7 @@ func _revelar_copo() -> void:
 		rev.add_theme_font_size_override("font_size", fs(16))
 		var sob := frase_s(c.seat, "sobrevive")
 		rev.text = "Só cachaça. Ufa." if c.seat == meu else ("“%s”" % sob if sob != "" else "Só cachaça.")
+		if c.get("restam", 0) > 0: rev.text += " Falta mais um."
 		if c.seat == meu:
 			_tontura()
 			_tunel(1.4, .8)
@@ -4056,7 +4104,7 @@ func _revelar_copo() -> void:
 
 
 func _pensar(r := 1) -> void:
-	if r <= 0 or r >= 4 or not retr[r].visible: return
+	if r <= 0 or r >= lug or not retr[r].visible: return
 	# olha pras próprias cartas: cabeça vai 1 px pra um lado e volta
 	var sp: Sprite2D = retr[r]
 	var x0: float = base_r[r].x
@@ -4311,7 +4359,10 @@ func tela_regras() -> void:
 			"Aposta: sobe a cada 5 mãos. " + escada + " Só quem aceitou pode subir de novo. Correr entrega a mão pelo valor de antes.", "",
 			"Aqui não tem envido nem flor.", ""])
 	linhas.append_array([
-		"Castigo: perdeu mão com truco aceito, bebe 1 dos seus 6 copos. Cada um tem sua fileira, com 1 veneno.", "",
+		"Castigo: perdeu mão com truco aceito, bebe 1 dos seus 6 copos. Cada um tem sua fileira, com 1 veneno.",
+		"Grito maior, mais risco: no retruco 1 copo limpo da sua fileira vai pro chão antes de beber, no vale quatro 2 (no paulista e no mineiro, 1 a menos que o nível).",
+		"Quem fez o último grito e perdeu bebe 2 copos.",
+		"Pagar a conta: antes de cada copo dá pra pagar moedas pra não beber. Custa 30 × o nível do grito, e cada conta que você já pagou soma mais 30.", "",
 		"Moedas: ganha nas apostas e com façanhas: blefe insano +50, virada +40, coragem +20, sobrevivente +25" + (", envido mentiroso +30." if md == "gaucho" else "."), "",
 		"Loja: antes de cada mão, uma compra: espiar, mordaça, cabresto, mão nova, troca forçada, copo marcado ou seguro.", "",
 		"Coringa: raro. Quem tira escolhe que carta ele vira."])

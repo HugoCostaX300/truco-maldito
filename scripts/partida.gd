@@ -39,13 +39,17 @@ var marcas := {}          # seat -> {indice_do_copo_na_fileira_dele: veneno?}
 var mao_next := 0
 var mao_no := 0
 var fase := "loja"        # loja, jogo, resultado, copo, fim
-var castigo = null        # {seat, team, copo, veneno}
+var castigo = null        # {seat, team, copo, veneno, restam, nivel, derramou, pagou, gritou}
 var over = null           # {loser, why}
 var registro: Array = []
 var h := {}
 var _depois := ""         # o que continuar() faz depois de um resultado
 var modo := "gaucho"      # gaucho (envido e flor), paulista (vira e manilha), mineiro (manilhas fixas)
 var _cast := -1
+var _cast_n := 1          # quantos copos quem perdeu tem que beber (2 se gritou por último e perdeu)
+var _cast_nivel := 2      # nível do truco aceito (2 = truco, 3 = retruco...)
+var contas := {}          # seat -> quantas vezes já pagou a conta (cada vez fica mais cara)
+const CONTA := 30         # pagar a conta: 30 × nível do grito + 30 por conta já paga
 var deck_fixo: Array = []  # aula: baralho montado (cartas na ordem de distribuição)
 var sem_coringa := false
 var n_copos := 6          # bandeja curta: 3
@@ -122,8 +126,54 @@ func copos_rest(s: int) -> int:
 func copos_bebidos() -> int:
 	var k := 0
 	for f in copos:
-		for c in f: if c.bebido: k += 1
+		for c in f: if c.bebido and not c.get("derramado", false): k += 1
 	return k
+
+
+## grito maior, mais copo limpo vai pro chão antes de beber (truco 0, retruco 1, vale quatro 2...).
+## Sobra sempre pelo menos um copo limpo além dos que a pessoa vai beber.
+func _derramar(s: int, k: int) -> int:
+	var fl: Array = copos[s]
+	var feitos := 0
+	for _i in k:
+		var limpos: Array = []
+		for i in fl.size(): if not fl[i].bebido and not fl[i].veneno: limpos.append(i)
+		if limpos.size() <= castigo.restam: break
+		var i: int = limpos[rng.randi_range(0, limpos.size() - 1)]
+		fl[i].bebido = true
+		fl[i]["derramado"] = true
+		feitos += 1
+	if feitos:
+		log_("%s: %s pro chão antes de beber." % [nomes[s], "1 copo limpo foi" if feitos == 1 else "%d copos limpos foram" % feitos])
+	return feitos
+
+
+## preço de pagar a conta (pular um copo) pra quem está bebendo
+func preco_conta(s: int) -> int:
+	var nv: int = castigo.get("nivel", 2) if castigo else 2
+	return CONTA * nv + CONTA * contas.get(s, 0)
+
+
+func pode_pagar_conta(s: int) -> bool:
+	return fase == "copo" and castigo != null and s == castigo.seat and castigo.copo < 0 \
+		and castigo.restam > 0 and chips[tm(s)] > preco_conta(s)
+
+
+## paga pra não beber um copo (sai das moedas do time; não pode zerar)
+func pagar_conta(s: int) -> bool:
+	if not pode_pagar_conta(s): return false
+	var pr := preco_conta(s)
+	chips[tm(s)] -= pr
+	contas[s] = contas.get(s, 0) + 1
+	castigo.restam -= 1
+	castigo.pagou += 1
+	log_("%s pagou a conta: %d moedas pra não beber." % [nomes[s], pr])
+	fala.emit(s, "Pago a conta!", false)
+	if castigo.restam <= 0:
+		_depois = "nova"
+		fase = "pagou"
+	mudou.emit()
+	return true
 
 
 func quebrou() -> bool:
@@ -634,9 +684,13 @@ func fim_mao(w: String, u: int, por: String) -> void:
 		log_("Seguro! %s não bebe." % nome_time(l))
 		facanha_feita.emit("Seguro! Ninguém bebe", nome_time(l))
 	_cast = -1
+	_cast_n = 1
+	_cast_nivel = h.truco.val
 	if h.truco.val >= 2 and not seg and not classico:
 		_cast = h.truco.resp[l]
 		if _cast < 0: _cast = 0 if l == "A" else 1
+		# quem fez o último grito e perdeu bebe um copo a mais
+		if h.truco.raiser == l: _cast_n = 2
 	h.res = {"w": w, "a": a, "por": por, "castigo": _cast}
 	fase = "resultado"
 	_depois = "fim" if quebrou() else ("copo" if _cast >= 0 else "nova")
@@ -650,7 +704,19 @@ func continuar() -> void:
 			fim_jogo("", "pontos" if classico else "moedas")
 		"copo":
 			fase = "copo"
-			castigo = {"seat": _cast, "team": tm(_cast), "copo": -1, "veneno": false}
+			castigo = {"seat": _cast, "team": tm(_cast), "copo": -1, "veneno": false, "restam": _cast_n,
+				"nivel": _cast_nivel, "derramou": 0, "pagou": 0, "gritou": _cast_n > 1, "goles": 0}
+			castigo.derramou = _derramar(_cast, _cast_nivel - 2)
+			_depois = ""
+			mudou.emit()
+		"copo_mais":
+			# segundo copo de quem gritou e perdeu (se só sobrou o veneno, a fileira renova antes)
+			if copos_rest(castigo.seat) <= 1:
+				nova_fileira(castigo.seat)
+				log_("Sobrou só o veneno pra %s. Fileira nova." % nomes[castigo.seat])
+			fase = "copo"
+			castigo.copo = -1
+			castigo.veneno = false
 			_depois = ""
 			mudou.emit()
 		"veneno":
@@ -671,9 +737,11 @@ func beber(s: int, i: int) -> bool:
 	c.bebido = true
 	castigo.copo = i
 	castigo.veneno = c.veneno
+	castigo.restam -= 1
+	castigo.goles += 1
 	log_("%s bebeu o copo %d: %s." % [nomes[s], i + 1, "VENENO" if c.veneno else "só cachaça"])
-	if not c.veneno: facanha(castigo.team, "sobrevive", s)
-	_depois = "veneno" if c.veneno else "nova"
+	if not c.veneno and castigo.restam <= 0: facanha(castigo.team, "sobrevive", s)
+	_depois = "veneno" if c.veneno else ("copo_mais" if castigo.restam > 0 else "nova")
 	fase = "bebeu"
 	mudou.emit()
 	return true

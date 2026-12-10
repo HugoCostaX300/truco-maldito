@@ -246,6 +246,18 @@ static func loja_cmds(p: Partida, s: int, r: Dictionary) -> Array:
 	return cmds
 
 
+## Antes de beber: paga a conta (pula um copo) se o risco pesa e o bolso aguenta.
+static func paga_conta(p: Partida, s: int, r: Dictionary) -> bool:
+	if not p.pode_pagar_conta(s): return false
+	var pr := p.preco_conta(s)
+	var folga: float = p.chips[Partida.tm(s)] / float(pr)
+	var risco := 1.0 / maxf(1, p.copos_rest(s))
+	var medo: float = r.get("fear", .2)
+	if risco >= .5 and folga >= 1.5: return true
+	if risco >= .25 and folga >= 2.6 - medo * 4: return true
+	return folga >= 5.0 and _rnd(p) < .4 + medo
+
+
 ## Escolhe o copo: evita o que sabe ser veneno, prefere o que sabe ser limpo.
 static func copo(p: Partida, s: int) -> int:
 	var m: Dictionary = p.marcas.get(s, {})

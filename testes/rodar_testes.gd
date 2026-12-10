@@ -102,6 +102,7 @@ func _partida(n: int, semente: int, modo := "gaucho", op := {}) -> void:
 		p.meta = 30 if modo == "gaucho" else 12
 	var onzes := 0
 	var sinais := 0
+	var contas := 0
 	var perfil := Bot.PERFIL_PADRAO
 	p.nova_mao()
 	var passos := 0
@@ -157,11 +158,22 @@ func _partida(n: int, semente: int, modo := "gaucho", op := {}) -> void:
 						break
 				ok(agiu, "alguém pode agir")
 				if not agiu: break
-			"resultado", "bebeu":
+			"resultado", "bebeu", "pagou":
 				p.continuar()
 			"copo":
 				ok(not p.classico, "clássico não tem copo")
 				var cs: int = p.castigo.seat
+				ok(p.castigo.derramou <= p.castigo.nivel - 2, "derrama no máximo nível-2")
+				ok(p.castigo.derramou == 0 or p.copos_rest(cs) - 1 >= p.castigo.restam, "derramar deixa copo limpo pra cada gole")
+				if Bot.paga_conta(p, cs, perfil):
+					var din: int = p.chips[Partida.tm(cs)]
+					var pr := p.preco_conta(cs)
+					var rest0: int = p.castigo.restam
+					ok(p.pagar_conta(cs), "pagou a conta")
+					ok(p.chips[Partida.tm(cs)] == din - pr and p.chips[Partida.tm(cs)] > 0, "conta saiu das moedas sem zerar")
+					ok(p.castigo.restam == rest0 - 1, "pagar pula um copo")
+					contas += 1
+					continue
 				var antes := var_to_str(p.copos)
 				var resto := p.copos_rest(cs)
 				var i := Bot.copo(p, cs)
@@ -178,7 +190,7 @@ func _partida(n: int, semente: int, modo := "gaucho", op := {}) -> void:
 		ok(p.chips.A == Partida.MOEDAS0 and p.chips.B == Partida.MOEDAS0, "clássico não mexe em moedas")
 	if op.get("sinais", false): ok(sinais > 0, "houve sinais")
 	ok(p.fase == "fim", "partida terminou n=%d semente=%d (passos %d, mãos %d)" % [n, semente, passos, p.mao_no])
-	print("%s n=%d semente=%d mãos=%d fim=%s moedas=%s pontos=%s onzes=%d" % [modo, n, semente, p.mao_no, p.over, p.chips, p.pontos, onzes])
+	print("%s n=%d semente=%d mãos=%d fim=%s moedas=%s pontos=%s onzes=%d contas=%d" % [modo, n, semente, p.mao_no, p.over, p.chips, p.pontos, onzes, contas])
 
 
 ## Online: as duas máquinas recebem os mesmos comandos na mesma ordem e têm de chegar
@@ -202,6 +214,7 @@ func _lockstep(n: int, semente: int, modo: String, classico: bool) -> void:
 			"comprar": return x.comprar(c[1], c[2], c[3])
 			"coringa": return x.declarar_coringa(c[1], c[2], c[3])
 			"beber": return x.beber(c[1], c[2])
+			"conta": return x.pagar_conta(c[1])
 			"continuar": x.continuar(); return true
 			"onze": return x.decidir_onze(c[1], c[2])
 			"sinal": return x.sinal(c[1], c[2])
@@ -234,10 +247,11 @@ func _lockstep(n: int, semente: int, modo: String, classico: bool) -> void:
 						var a := Bot.agir(host, s, Bot.PERFIL_PADRAO)
 						if a.size() == 2: manda.call(["acao", s, a[0], a[1]])
 						break
-			"resultado", "bebeu":
+			"resultado", "bebeu", "pagou":
 				manda.call(["continuar"])
 			"copo":
-				manda.call(["beber", host.castigo.seat, Bot.copo(host, host.castigo.seat)])
+				if Bot.paga_conta(host, host.castigo.seat, Bot.PERFIL_PADRAO): manda.call(["conta", host.castigo.seat])
+				else: manda.call(["beber", host.castigo.seat, Bot.copo(host, host.castigo.seat)])
 	for c in cmds: ok(aplica.call(conv, c), "convidado aplicou %s" % [c])
 	ok(host.fase == "fim" and conv.fase == "fim", "lockstep terminou")
 	ok(var_to_str(host.chips) == var_to_str(conv.chips) and var_to_str(host.pontos) == var_to_str(conv.pontos), "lockstep: placar igual")
